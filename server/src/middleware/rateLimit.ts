@@ -54,6 +54,37 @@ export const llmRateLimit = rateLimit({
   keyPrefix: "llm",
 });
 
+// Auth endpoints were unprotected: login had no rate limit at all (the old
+// repo had 5 logins/min -> 429). Brute-force / credential-stuffing and
+// mass-registration need a per-IP brake. Buckets are per IP (+ user id
+// when known); behind Render, req.ip is only correct with
+// app.set("trust proxy", 1) — see src/index.ts.
+export const loginRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  keyPrefix: "login",
+});
+
+export const forgotPasswordRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  keyPrefix: "forgot",
+});
+
+// Registration + password reset: looser, but still capped per IP.
+export const authRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  keyPrefix: "auth",
+});
+
+// Uploads cost money (Cloudinary) and queue background work; cap per IP+user.
+export const uploadRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  keyPrefix: "upload",
+});
+
 // General limiter for assessment + execution routes.
 export const assessmentRateLimit = rateLimit({
   windowMs: 60_000,

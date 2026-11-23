@@ -2,9 +2,18 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { requireAuth, requireRole } from "../middleware/auth";
 import { enqueueGithubAnalysis } from "../queues/jobs";
 
 const router = Router();
+
+// Phase 8 (23 Nov 2026): these routes were PUBLIC — anyone could list all
+// candidates (full rows incl. email, SELECT * LIMIT 100), fetch any
+// candidate by id, and create candidate rows (triggering GitHub analysis
+// jobs). The client never calls this router (recruiters use /api/recruiter,
+// students use /api/student), so locking it down breaks nothing: reads are
+// recruiter/admin only, creation is admin only.
+router.use(requireAuth);
 
 const createCandidateSchema = z.object({
   full_name: z.string().min(1).max(200),
@@ -19,6 +28,7 @@ const createCandidateSchema = z.object({
 // GET /api/candidates — newest first.
 router.get(
   "/",
+  requireRole("recruiter", "admin"),
   asyncHandler(async (_req, res) => {
     const { rows } = await pool.query(
       "SELECT * FROM candidates ORDER BY created_at DESC LIMIT 100",
@@ -30,6 +40,7 @@ router.get(
 // GET /api/candidates/:id
 router.get(
   "/:id",
+  requireRole("recruiter", "admin"),
   asyncHandler(async (req, res) => {
     // A malformed id is "no such candidate", not a server error (22P02).
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
@@ -47,6 +58,7 @@ router.get(
 // repo analysis in the background (202-style: creation is sync, analysis is not).
 router.post(
   "/",
+  requireRole("admin"),
   asyncHandler(async (req, res) => {
     const parsed = createCandidateSchema.safeParse(req.body);
     if (!parsed.success) {

@@ -5,6 +5,11 @@ import { env } from "../config/env";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
 import { requireAuth, type AuthRequest } from "../middleware/auth";
 import {
+  authRateLimit,
+  forgotPasswordRateLimit,
+  loginRateLimit,
+} from "../middleware/rateLimit";
+import {
   dbRoleForSignupRole,
   generateResetToken,
   hashPassword,
@@ -100,6 +105,7 @@ const DUMMY_HASH = "$2b$12$jkDI6j7qZ8C5LXij8fGk6.vljjYoW4vJ/zjQH.eTQJ0U3b4j9OLHu
 // POST /api/auth/register
 router.post(
   "/register",
+  authRateLimit,
   asyncHandler(async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -143,6 +149,7 @@ router.post(
 // POST /api/auth/login
 router.post(
   "/login",
+  loginRateLimit,
   asyncHandler(async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -187,6 +194,7 @@ router.post("/logout", requireAuth, (_req, res) => {
 // POST /api/auth/forgot-password
 router.post(
   "/forgot-password",
+  forgotPasswordRateLimit,
   asyncHandler(async (req, res) => {
     const parsed = forgotSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -227,6 +235,7 @@ router.post(
 // POST /api/auth/reset-password
 router.post(
   "/reset-password",
+  authRateLimit,
   asyncHandler(async (req, res) => {
     const parsed = resetSchema.safeParse(req.body);
     if (!parsed.success) {

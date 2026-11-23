@@ -24,8 +24,34 @@ import { runSandboxed, validateCommand } from "./services/execution";
 import { recordEvent } from "./services/monitoring";
 
 const app = express();
+// Render terminates TLS and proxies: without this, req.ip is the proxy's
+// IP for every request and the per-IP rate limiters would treat all users
+// as one bucket (5 logins/min shared globally). trust proxy 1 honours
+// X-Forwarded-For from the immediate proxy only. Caveat: a client that
+// can reach the server directly (not via Render) could spoof XFF to get a
+// fresh rate-limit bucket — that only returns the limiter to its pre-fix
+// state for that client; it cannot forge another user's identity, because
+// auth is a signed JWT, never an IP.
+app.set("trust proxy", 1);
 app.use(helmet());
-app.use(cors());
+// Phase 8 (23 Nov 2026): CORS was wide open (Access-Control-Allow-Origin:
+// * on every response, verified live). The API now only answers browsers
+// from the configured client origin plus local dev origins. Requests with
+// no Origin (curl, server-to-server, mobile apps) are unaffected — CORS is
+// a browser mechanism. FRONTEND_URL must be set to the production client
+// origin (https://groundtruth-ai-client.onrender.com) on Render; the
+// default is the local dev client.
+const allowedOrigins = Array.from(
+  new Set([env.frontendUrl, "http://localhost:3000", "http://127.0.0.1:3000"]),
+);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || allowedOrigins.includes(origin)) cb(null, true);
+      else cb(null, false);
+    },
+  }),
+);
 app.use(express.json({ limit: "1mb" }));
 
 app.use(healthRouter);
@@ -99,6 +125,10 @@ server.on("upgrade", (req, socket, head) => {
           sandboxBackend: row.sandbox_backend,
         }),
       );
+      // Phase 8: one command at a time per connection. Without this, a
+      // client could fire off N sandboxed commands at once and exhaust
+      // the host (each runs a separate unshare sandbox + process).
+      let commandRunning = false;
       ws.on("message", (raw) => {
         void (async () => {
           let msg: { type?: string; command?: unknown };
@@ -116,6 +146,10 @@ server.on("upgrade", (req, socket, head) => {
             ws.send(JSON.stringify({ type: "error", error: "Send {type:'command', command:[...]}" }));
             return;
           }
+          if (commandRunning) {
+            ws.send(JSON.stringify({ type: "error", error: "A command is already running — wait for it to finish" }));
+            return;
+          }
           const command = msg.command.filter(
             (c): c is string => typeof c === "string",
           );
@@ -127,32 +161,37 @@ server.on("upgrade", (req, socket, head) => {
             );
             return;
           }
-          const result = await runSandboxed({
-            workspaceDir: String(row.workspace_path),
-            command,
-          });
-          await recordEvent({
-            assessmentId: String(row.assessment_id),
-            candidateId: String(row.candidate_id),
-            sessionId,
-            eventType: "terminal_command",
-            metadata: {
-              command: command.join(" "),
-              exit_code: result.exitCode,
-              duration_ms: result.durationMs,
-              output_excerpt: (result.stdout + result.stderr).slice(0, 500),
-            },
-          }).catch(() => undefined);
-          ws.send(
-            JSON.stringify({
-              type: "output",
-              stdout: result.stdout,
-              stderr: result.stderr,
-              exitCode: result.exitCode,
-              timedOut: result.timedOut,
-              durationMs: result.durationMs,
-            }),
-          );
+          commandRunning = true;
+          try {
+            const result = await runSandboxed({
+              workspaceDir: String(row.workspace_path),
+              command,
+            });
+            await recordEvent({
+              assessmentId: String(row.assessment_id),
+              candidateId: String(row.candidate_id),
+              sessionId,
+              eventType: "terminal_command",
+              metadata: {
+                command: command.join(" "),
+                exit_code: result.exitCode,
+                duration_ms: result.durationMs,
+                output_excerpt: (result.stdout + result.stderr).slice(0, 500),
+              },
+            }).catch(() => undefined);
+            ws.send(
+              JSON.stringify({
+                type: "output",
+                stdout: result.stdout,
+                stderr: result.stderr,
+                exitCode: result.exitCode,
+                timedOut: result.timedOut,
+                durationMs: result.durationMs,
+              }),
+            );
+          } finally {
+            commandRunning = false;
+          }
         })();
       });
     })();
