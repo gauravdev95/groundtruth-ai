@@ -347,11 +347,25 @@ export async function getOrCreateCandidateForUser(
     return claimed.rows[0] as CandidateRow;
   }
 
+  // Race-safe create (fixed 23 Nov 2026): two concurrent first-requests
+  // for a fresh user both passed the SELECTs above and one INSERT died
+  // with 23505 (candidates_email_key) → HTTP 500. The target-less
+  // ON CONFLICT DO NOTHING covers both unique keys (email + the partial
+  // unique index on user_id); the loser re-reads the row the winner
+  // created instead of failing. The email belongs to this user's own
+  // account, so the re-read row is always theirs.
   const created = await pool.query<CandidateRow>(
-    `INSERT INTO candidates (user_id, full_name, email) VALUES ($1, $2, $3) RETURNING *`,
+    `INSERT INTO candidates (user_id, full_name, email) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING RETURNING *`,
     [userId, fullName, email],
   );
-  return created.rows[0] as CandidateRow;
+  if (created.rows.length > 0) return created.rows[0] as CandidateRow;
+  const retry = await pool.query<CandidateRow>(
+    "SELECT * FROM candidates WHERE user_id = $1 OR email = $2 LIMIT 1",
+    [userId, email],
+  );
+  if (retry.rows.length > 0) return retry.rows[0] as CandidateRow;
+  throw new Error("candidate row could not be created or found");
 }
 
 export async function loadFullProfile(candidateId: string): Promise<FullProfile> {
