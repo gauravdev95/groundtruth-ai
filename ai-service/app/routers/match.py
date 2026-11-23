@@ -57,9 +57,21 @@ def match(req: MatchRequest) -> MatchResponse:
         )
     cand = by_type["candidate"]
     job = by_type["job"]
-    # Parse the pgvector text form "{0.1,0.2,...}" into floats.
-    cand_vec = [float(v) for v in str(cand["embedding"]).strip("{}").split(",") if v]
-    job_vec = [float(v) for v in str(job["embedding"]).strip("{}").split(",") if v]
+    # Parse the pgvector text form into floats. pgvector outputs vectors
+    # as "[0.1,0.2,...]" (brackets); a Postgres array cast outputs
+    # "{0.1,0.2,...}" (braces). Both forms occur depending on how the row
+    # was inserted, so strip either — the old code stripped only braces
+    # and crashed with ValueError (HTTP 500) on real bracket-form rows
+    # (found 23 Nov 2026: /match returned 500 after storing vectors via
+    # the Express worker's JSON-array insert).
+    def _parse_vector(value: object) -> list[float]:
+        raw = str(value).strip().strip("[]{}")
+        if not raw:
+            return []
+        return [float(v) for v in raw.split(",") if v.strip()]
+
+    cand_vec = _parse_vector(cand["embedding"])
+    job_vec = _parse_vector(job["embedding"])
     score = _cosine(cand_vec, job_vec)
     return MatchResponse(
         candidate_id=req.candidate_id,

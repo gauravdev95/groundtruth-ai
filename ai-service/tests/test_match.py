@@ -110,6 +110,21 @@ def test_match_returns_real_cosine_score(monkeypatch):
     assert body["model"] == "test-model"
 
 
+def test_match_parses_bracket_form_vectors(monkeypatch):
+    # Regression (23 Nov 2026): pgvector returns vectors as "[1,0]" when
+    # the row was inserted as a JSON array (the Express worker's insert),
+    # not "{1,0}". The old parser stripped only braces and crashed with
+    # ValueError -> HTTP 500 on real stored vectors.
+    monkeypatch.setattr(
+        match_router,
+        "get_conn",
+        _fake_conn([_row("candidate", "[1,0]"), _row("job", "[1,0]")]),
+    )
+    res = _match_body()
+    assert res.status_code == 200
+    assert res.json()["score"] == pytest.approx(1.0)
+
+
 def test_match_orthogonal_vectors_score_zero(monkeypatch):
     monkeypatch.setattr(
         match_router,

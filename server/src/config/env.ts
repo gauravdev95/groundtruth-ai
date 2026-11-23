@@ -10,6 +10,10 @@ export const env = {
     "postgres://groundtruth:groundtruth_dev@localhost:5432/groundtruth",
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   aiServiceUrl: process.env.AI_SERVICE_URL ?? "http://localhost:8000",
+  // Timeout (ms) for server-to-server calls to ai-service (see
+  // services/aiService.ts). Node fetch has no default timeout, so without
+  // this a hung ai-service would hang the caller indefinitely.
+  aiServiceTimeoutMs: Number(process.env.AI_SERVICE_TIMEOUT_MS ?? 30000),
   cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME ?? "",
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY ?? "",
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET ?? "",
