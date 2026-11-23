@@ -14,6 +14,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
+# NOTE: there is no client/public/ directory (the favicon lives in
+# src/app/icon.svg and is served by Next.js itself). Do NOT re-add a
+# `COPY ... /app/public` line here — COPY of a missing source fails the
+# whole docker build.
 EXPOSE 3000
 CMD ["node", "server.js"]
