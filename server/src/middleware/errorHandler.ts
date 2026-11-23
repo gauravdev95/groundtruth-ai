@@ -29,6 +29,20 @@ export function errorHandler(
     res.status(400).json({ error: "Invalid id format" });
     return;
   }
+  // body-parser errors (express.json): a malformed JSON body throws a
+  // SyntaxError carrying status/statusCode 400 (and expose: true), and an
+  // over-limit body throws with status 413. Both are CLIENT errors — the
+  // old code answered 500 for them (found 23 Nov 2026: POST /api/uploads
+  // with body `not-a-file` and Content-Type: application/json returned
+  // 500). Honour the 4xx status; never leak the parser's message.
+  const httpStatus = (err as { status?: unknown; statusCode?: unknown }).status ??
+    (err as { statusCode?: unknown }).statusCode;
+  if (typeof httpStatus === "number" && httpStatus >= 400 && httpStatus < 500) {
+    const message =
+      err instanceof SyntaxError ? "Invalid JSON in request body" : "Bad request";
+    res.status(httpStatus).json({ error: message });
+    return;
+  }
   console.error("[error]", err);
   res.status(500).json({ error: "Internal server error" });
 }
