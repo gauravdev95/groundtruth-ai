@@ -21,6 +21,10 @@ export const env = {
   // Public base URL of the client, used to build password-reset links.
   frontendUrl: process.env.FRONTEND_URL ?? "http://localhost:3000",
   nodeEnv: process.env.NODE_ENV ?? "development",
+  // GitHub API token (optional): raises the public-repo rate limit from
+  // 60 to 5,000 requests/hour. Never logged; see services/githubPublicRepo.ts.
+  // Private repos are still refused by that endpoint.
+  githubApiToken: process.env.GITHUB_API_TOKEN ?? "",
   // LLM (OpenAI-compatible chat completions) — see services/llm.ts.
   // All optional: when base URL / key / model are missing the server uses
   // the deterministic mock provider and never calls a live model.

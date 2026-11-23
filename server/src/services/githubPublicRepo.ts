@@ -1,10 +1,13 @@
 /**
- * Public GitHub repository fetch — READ-ONLY, no auth token, no OAuth.
+ * Public GitHub repository fetch — READ-ONLY.
  *
  * A candidate supplies a public GitHub repo URL (https://github.com/owner/repo).
  * The server fetches it through the public GitHub API + the codeload tarball
- * endpoint, using NO credentials at all (unauthenticated GitHub rate limit:
- * 60 requests/hour — surfaced honestly in errors, never faked).
+ * endpoint. Without a token it is unauthenticated (GitHub rate limit:
+ * 60 requests/hour — surfaced honestly in errors, never faked). When the
+ * optional GITHUB_API_TOKEN env var is set, requests carry it as a Bearer
+ * token (5,000 requests/hour, and private repos are still refused — this
+ * endpoint is public repos only). The token is never logged.
  *
  * SAFETY:
  * - Only https://github.com/<owner>/<repo> URLs are accepted (validated by
@@ -27,6 +30,7 @@
  */
 
 import { gunzipSync } from "node:zlib";
+import { env } from "../config/env";
 import { ApiError } from "../middleware/errorHandler";
 import type { RepoFile } from "./repoAnalysis";
 
@@ -54,7 +58,20 @@ const BINARY_EXTENSIONS = new Set([
   "db", "sqlite", "sqlite3", "bin", "dat", "wasm",
 ]);
 
-const USER_AGENT = "GroundTruth-AI/1.0 (public-repo-analysis; no-auth)";
+const USER_AGENT = "GroundTruth-AI/1.0 (public-repo-analysis)";
+
+/**
+ * Headers for GitHub requests. Adds `Authorization: Bearer <token>` only
+ * when GITHUB_API_TOKEN is set (raises the rate limit to 5,000 req/hour);
+ * otherwise the request is unauthenticated. The token value is never logged.
+ */
+function githubHeaders(accept = true): Record<string, string> {
+  const headers: Record<string, string> = { "User-Agent": USER_AGENT };
+  if (accept) headers.Accept = "application/vnd.github+json";
+  const token = process.env.GITHUB_API_TOKEN ?? env.githubApiToken;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 
 export interface ParsedGitHubUrl {
   owner: string;
@@ -263,7 +280,7 @@ export async function fetchPublicRepoFiles(
 
   // 1) Metadata: existence, privacy, size, default branch.
   const metaRes = await fetchImpl(`${GITHUB_API_BASE}/repos/${owner}/${repo}`, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": USER_AGENT },
+    headers: githubHeaders(),
   });
   if (metaRes.status === 404) {
     throw new ApiError(
@@ -301,7 +318,7 @@ export async function fetchPublicRepoFiles(
   // 2) Tarball (one request, no per-file API calls — kind to the 60/hr limit).
   const tarRes = await fetchImpl(
     `${GITHUB_CODELOAD_BASE}/${owner}/${repo}/tar.gz/${encodeURIComponent(defaultBranch)}`,
-    { headers: { "User-Agent": USER_AGENT } },
+    { headers: githubHeaders(false) },
   );
   if (tarRes.status === 404) {
     throw new ApiError(
@@ -335,7 +352,7 @@ export async function fetchPublicRepoFiles(
     try {
       const refRes = await fetchImpl(
         `${GITHUB_API_BASE}/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(defaultBranch)}`,
-        { headers: { Accept: "application/vnd.github+json", "User-Agent": USER_AGENT } },
+        { headers: githubHeaders() },
       );
       if (refRes.ok) {
         const ref = (await refRes.json()) as { object?: { sha?: unknown } };
