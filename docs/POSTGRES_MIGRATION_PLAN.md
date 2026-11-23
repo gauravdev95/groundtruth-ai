@@ -3,13 +3,28 @@
 **Date of this plan:** 23 November 2026
 **Status:** plan + local rehearsal complete; production migration NOT started.
 
-## ⏰ CRITICAL deadline — 15 December 2026
+## ⏰ CRITICAL deadline — 15 December 2026 (VERIFY in the dashboard)
 
 The production database is Render free-tier PostgreSQL (`groundtruth-postgres`).
 **It expires on 15 December 2026** (per earlier notes, the data is deleted
 around 29 December 2026 — the exact deletion date is unverified; treat
 15 December as the hard deadline). If no migration happens before then,
 all production data — users, jobs, applications, embeddings — is lost.
+
+Policy verified 23 Nov 2026 against Render's official docs
+(render.com/docs/free): **"Free Render Postgres databases expire 30 days
+after creation. An expired Free database is inaccessible unless you upgrade
+it to a paid compute plan. After a Free database expires, you have a grace
+period of 14 days to upgrade it to a paid compute plan. After the grace
+period, Render deletes the database (along with all of its data)."**
+(Older third-party write-ups still quote a 90-day limit — that was Render's
+former policy; the current official figure is 30 days.) The 15 Dec date in
+this plan assumes creation ~15 Nov 2026; **confirm the exact creation /
+expiry date in the Render dashboard** (dashboard → groundtruth-postgres →
+overview) — if creation was 18 Nov, expiry is 18 Dec instead. Either way
+the 30 Nov decision deadline below stands. Free Postgres also has **no
+backups and no managed connection pooling** (same docs page), which is why
+§3 uses `pg_dump` and the server uses its own pool.
 
 **Dated milestones (all 2026):**
 
@@ -68,6 +83,15 @@ Verification — source vs restored, identical on every count:
 The rehearsal dump (`~/workspace/groundtruth-all-steps/backup-rehearsal/gt_p2_api-2026-11-23.dump`)
 is a **local test-database backup, NOT a production backup**. It proves the
 procedure works; it contains no production data.
+
+**Rehearsal repeated 23 Nov 2026 (ultimate mission, Phase 15)** on the
+current local API database (`gt_p2_api`, now 58 users / 13 jobs / 9
+applications / 24 embeddings after all test phases): fresh `pg_dump -Fc`
+(568,523 bytes), restored into `gt_ult_restore`, exit 0 — every check
+identical to the source: 46 tables, 130 indexes, 58 users, 13 jobs,
+9 applications, 24 embeddings, extensions plpgsql 1.0 + vector 0.8.7,
+embedding dims 1536, `users.role` text, `idx_certificates_candidate` = 1.
+Local DB size 14 MB (`pg_database_size`).
 
 ## 3. Backup (production — needs Render access)
 
