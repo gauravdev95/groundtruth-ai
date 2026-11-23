@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "JWT_SECRET=phase1-test-secret-do-not-use-in-production JWT_EXPIRES_IN=1d tsx --test tests/*.test.ts",
-    "migrate": "tsx src/scripts/migrate.ts"
+    "migrate": "tsx src/scripts/migrate.ts",
+    "seed:demo": "tsx src/scripts/seed-demo-accounts.ts"
   },
   "dependencies": {
     "@types/ws": "^8.18.2",
