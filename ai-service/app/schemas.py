@@ -1,6 +1,7 @@
 """Request/response schemas for ai-service endpoints."""
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl
 
@@ -40,12 +41,15 @@ class AnalyzeRepoResponse(BaseModel):
 
 
 class MatchRequest(BaseModel):
-    candidate_id: str
-    job_id: str
+    # UUID-typed so malformed ids fail validation with 422 instead of
+    # reaching the SQL %s::uuid cast and surfacing as a misleading 503
+    # "database unavailable" (found 23 Nov 2026).
+    candidate_id: UUID
+    job_id: UUID
 
 
 class MatchResponse(BaseModel):
-    candidate_id: str
-    job_id: str
+    candidate_id: UUID
+    job_id: UUID
     score: float
     model: str

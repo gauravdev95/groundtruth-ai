@@ -9,7 +9,7 @@ import { cloudinaryConfigured } from "../config/env";
 import { CLOUDINARY_FOLDERS } from "../config/cloudinary";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
-import { enqueueResumeParsing } from "../queues/jobs";
+import { enqueueReembedding, enqueueResumeParsing } from "../queues/jobs";
 import { uploadBuffer } from "../services/cloudinary";
 import {
   getOrCreateCandidateForUser,
@@ -165,6 +165,15 @@ router.put(
     } finally {
       client.release();
     }
+    // The candidate embedding is built from headline + summary + skills —
+    // exactly what this endpoint changes. Jobs already enqueue their
+    // re-embedding on create (routes/jobs.ts); without this call a
+    // candidate NEVER got an embedding, so POST /match could never score a
+    // real candidate/job pair (found 23 Nov 2026: embeddings table held
+    // only job rows). Best-effort: never block the profile response.
+    void enqueueReembedding("candidate", candidate.id).catch((err) => {
+      console.error("[student] failed to enqueue candidate re-embedding", err);
+    });
     res.json(await loadFullProfile(candidate.id));
   }),
 );
