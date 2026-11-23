@@ -4,8 +4,7 @@
 // candidate role, this client only carries the token.
 
 import { getToken } from "./auth";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+import { API_URL } from "./api-config";
 
 export type SectionKey =
   | "basic"

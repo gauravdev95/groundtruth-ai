@@ -1,8 +1,7 @@
 // Typed client for the Ground Truth AI server.
 
 import { getToken } from "./auth";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+import { API_URL } from "./api-config";
 
 export interface Job {
   id: string;

@@ -20,6 +20,7 @@ import {
   type AuthUser,
   type RegisterInput,
 } from "@/lib/auth";
+import { warnIfApiMisconfigured } from "@/lib/api-config";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -42,6 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Loud console warning if this deploy was built without
+    // NEXT_PUBLIC_API_URL (the bundle would then call localhost:4000).
+    warnIfApiMisconfigured();
     const token = getToken();
     if (!token) {
       setLoading(false);

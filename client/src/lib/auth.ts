@@ -1,7 +1,7 @@
 // Typed auth client for the Ground Truth AI server.
 // Mirrors the server's /api/auth routes (server/src/routes/auth.ts).
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+import { API_URL } from "./api-config";
 
 export type DbRole = "candidate" | "recruiter" | "admin";
 
