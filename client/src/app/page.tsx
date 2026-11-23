@@ -60,6 +60,7 @@ section{padding:84px 0 20px}
 .nav .logo-mark svg{width:22px;height:22px}
 .nav-links{display:flex;gap:34px;font-size:14px;font-weight:500;color:#6E6E7C}
 .nav-links a{padding:10px 2px}.nav-links a:hover{color:var(--blue)}
+.menu-auth{display:none}
 .nav-actions{display:flex;gap:8px;align-items:center}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;padding:0 20px;min-height:44px;font-weight:700;font-size:14px;border:1px solid transparent;cursor:pointer;transition:.2s;white-space:nowrap}
 .nav-actions .btn{min-height:40px;padding:0 20px;border-radius:8px;font-size:13.5px}
@@ -131,12 +132,12 @@ section{padding:84px 0 20px}
 .dash-main{padding:20px}
 .dash-main h3{font-size:20px;letter-spacing:-.02em}.dash-main>p{color:var(--muted);font-size:12px;margin-top:4px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
-.kpi{border:1px solid #EFEFF5;border-radius:14px;padding:14px}
+.kpi{border:1px solid #EFEFF5;border-radius:14px;padding:14px;min-width:0}
 .kpi label{font-size:11px;color:var(--muted);font-weight:700;display:flex;gap:6px;align-items:center}
 .kpi strong{font-family:"Plus Jakarta Sans";font-size:24px;display:block;margin-top:6px}
 .kpi em{font-style:normal;color:#16A36A;font-size:11px;font-weight:800;margin-left:6px}
 .kpi em.down{color:#E14B6D}
-.mini-chart{height:34px;margin-top:8px}
+.mini-chart{width:100%;height:34px;margin-top:8px}
 .dash-grid{display:grid;grid-template-columns:1.7fr 1fr;gap:12px;margin-top:12px}
 .panel{border:1px solid #EFEFF5;border-radius:14px;padding:16px}
 .panel h4{margin:0 0 4px;font-size:13px}.panel p{font-size:11px;color:var(--muted)}
@@ -296,8 +297,13 @@ footer{padding:70px 0 26px}
   .nav-wrap{padding:10px 12px 0}.nav{padding:6px 6px 6px 12px;gap:8px}.logo{font-size:18px}.nav-actions{gap:6px}.nav-actions .btn{padding:0 13px;font-size:13px;min-height:40px}.menu-btn{display:block;width:40px;height:40px;flex:none}
   .nav-links{display:none}
   .nav-links.open{display:flex;position:absolute;top:76px;left:22px;right:22px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+  .nav-links.open .menu-auth{display:block}
   .dash-body{grid-template-columns:1fr}.sidebar{display:none}
-  .kpis{grid-template-columns:1fr 1fr}.dash-grid,.big-card,.cards3,.price-grid,.testi,.foot{grid-template-columns:1fr}
+  .kpis{grid-template-columns:1fr 1fr}.dash-grid,.big-card,.cards3,.price-grid,.testi{grid-template-columns:1fr}
+  /* Footer: minmax(0,1fr) lets the single column shrink below its content's
+     intrinsic width — the demo-form email input's default size=20 made
+     .foot-right 381px wide and forced the whole page to 418px at ≤414px. */
+  .foot{grid-template-columns:minmax(0,1fr)}.foot>*{min-width:0}
   .logo-tile{width:58px;height:58px}.logo-tile svg{width:30px;height:30px}
   .ghost{display:none}
   .faint-nums{position:static;justify-content:center;margin-top:16px}
@@ -305,6 +311,25 @@ footer{padding:70px 0 26px}
   .big-card p{margin-top:16px} section{padding-top:60px}
   .foot-blue{min-height:220px}
   .dash-top .search,.dash-top .btn{display:none}.dash-top{flex-wrap:wrap}
+}
+@media(max-width:360px){
+  /* Hero headline is letter-by-letter spans, so at 320px "Into" broke
+     mid-word ("Int/o"). Shrink the headline just enough to keep each
+     line's words whole on the smallest phones. */
+  .hero h1{font-size:clamp(32px,10vw,44px)}
+}
+@media(max-width:480px){
+  /* Nav: logo + two buttons + hamburger cannot fit ≤480px, so Sign In moves
+     into the hamburger menu (added as .menu-auth links); Get Started stays. */
+  .logo{font-size:17px}
+  .menu-btn{width:36px;height:36px}
+  .nav-actions .btn-outline{display:none}
+  /* Footer: link columns stack; demo form wraps so the email input gets a
+     full-width line and the button drops below instead of squeezing. */
+  .foot-cols{grid-template-columns:1fr;gap:8px}
+  .foot-cols>*{min-width:0}
+  .demo-form{flex-wrap:wrap}
+  .demo-form .btn{flex:1 1 100%}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ghost{opacity:1!important}.reveal{opacity:1;transform:none}.bar,.wbar{transform:none!important}.spark,.chart-line{stroke-dashoffset:0!important}.gauge-arc{stroke-dashoffset:30!important}.chart-area{opacity:1!important}.hero h1 .ch{opacity:1!important;transform:none!important}#intro{display:none!important}}`;
 
@@ -547,6 +572,7 @@ export default function Home() {
         <a className="logo" href="#"><span className="logo-mark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z"/></svg></span>GroundTruth</a>
         <div className={menuOpen ? "nav-links open" : "nav-links"} id="navLinks">
           <a href="#platform">Product</a><a href="#platform">Solutions</a><a href="#integrations">Resources</a><a href="#pricing">Pricing</a>
+          <a className="menu-auth" href="/auth/login">Sign In</a><a className="menu-auth" href="/auth/signup">Get Started</a>
         </div>
         <div className="nav-actions">
           <a className="btn btn-outline" href="/auth/login">Sign In</a>
