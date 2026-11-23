@@ -31,6 +31,10 @@ router.get(
 router.get(
   "/:id",
   asyncHandler(async (req, res) => {
+    // A malformed id is "no such candidate", not a server error (22P02).
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+      throw new ApiError(404, "Candidate not found");
+    }
     const { rows } = await pool.query("SELECT * FROM candidates WHERE id = $1", [
       req.params.id,
     ]);
