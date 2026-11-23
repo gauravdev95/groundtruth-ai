@@ -7,24 +7,42 @@ by real evidence — GitHub activity, coding-platform performance, certificates,
 and code-grounded interviews — and candidates are matched to jobs two-way on
 dense vector embeddings.
 
-> **Status, 23 November 2026 — local completion (Phases 1–11).**
+> **Status, 23 November 2026 — LOCAL COMPLETE, PRODUCTION PENDING
+> (ultimate completion mission, Phases 0–19).**
 > The full product is implemented and verified locally: real JWT auth, student
 > + recruiter flows, jobs/applications/pipeline, messaging, notifications,
 > assessments with a sandboxed code-execution Lab, AI matching (FastAPI
 > ai-service), mobile-responsive landing, and a security audit with fixes.
-> Local test evidence: server suite 96 pass / 0 fail / 1 skipped,
-> ai-service pytest 10 pass, E2E journey 62 pass / 0 fail, API flow 51/51.
+> Local test evidence (all re-run 23 Nov 2026): server suite 111 pass /
+> 0 fail / 1 skipped, ai-service pytest 10 pass, E2E journey 62 pass /
+> 0 fail, API flow 69/69, security checks 24/24, integrated E2E 28/28,
+> responsive 111/116 (5 mobile landing checks re-verified PASS after a
+> harness timing fix), backup/restore rehearsed twice with exact-match
+> counts. Fixes landed in this mission: BullMQ duplicate-job prevention,
+> a concurrent profile-save race (500), malformed-JSON 500s, and an SMTP
+> email integration (code only — delivery NOT tested).
 > **Nothing here is deployed yet.** The production deployment is a separate,
 > gated step — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the
-> checklist and the three open production blockers (Redis, `/api/jobs` 500,
-> client API env var). Local verification proves the code works locally
-> only; it does not prove the production configuration.
+> checklist and the four open production blockers (Redis, `/api/jobs` 500,
+> client API env var, ai-service not deployed). Local verification proves
+> the code works locally only; it does not prove the production
+> configuration. Honest scope notes: AI matching locally uses a
+> local-hash DEV-ONLY embedding model (no real OpenAI calls without
+> `OPENAI_API_KEY`); code execution is verified only via the local
+> `unshare` sandbox (Judge0 is not configured anywhere); Docker image
+> builds are NOT TESTED (no Docker in this environment); email delivery
+> is BLOCKED pending credentials + a delivery test (and Render Free
+> blocks outbound SMTP).
 >
 > Earlier phase docs: [`docs/PHASE_ZERO.md`](docs/PHASE_ZERO.md) (scaffolding),
-> [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md) (18 Nov audit + 23 Nov update),
+> [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md) (18 Nov audit + 23 Nov updates),
 > [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md),
 > [`docs/POSTGRES_MIGRATION_PLAN.md`](docs/POSTGRES_MIGRATION_PLAN.md)
-> (**Postgres free tier expires 15 Dec 2026 — critical**).
+> (**Postgres free tier expires 15 Dec 2026 — critical**),
+> [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) (env-var reference),
+> [`docs/API.md`](docs/API.md), [`docs/DATABASE.md`](docs/DATABASE.md),
+> [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/TESTING.md`](docs/TESTING.md),
+> [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ## Architecture
 

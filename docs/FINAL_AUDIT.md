@@ -368,3 +368,90 @@ follow in the same series. All commits are local only (no push).
 - **Production is still unhealthy** (same three blockers as §1 of
   `docs/DEPLOYMENT.md`: Redis unreachable, `/api/jobs` 500, client API
   env var pending). No deployment was done in Phases 7–11, by instruction.
+
+---
+
+# Update — 23 November 2026 (ultimate completion mission, Phases 0–19, local only)
+
+**Repo branch:** `ultimate-completion-2026-11-23` (local only, no push).
+New commits this mission: `60f322b` (favicon), `ee516aa` (candidate
+re-embedding + backfill + `/match` UUID validation), `e134109`
+(Dockerfile fixes), `84b985f` (malformed-JSON 400 fix), `741d3f5`
+(SMTP email integration), `0dedbfd` (Postgres plan: official 30-day
+expiry), `bb6cb21` (DEPLOYMENT.md env updates), `dde677d`
+(duplicate-job prevention + candidate-create race fix). All prior
+local commits preserved; remote `main` untouched.
+
+## What changed since the Phases 7–11 update
+
+- **Duplicate-job prevention — FIXED (was a documented gap).**
+  Enqueue helpers called BullMQ `.add()` with no dedup key. Now every
+  helper passes `deduplication`: re-embedding + GitHub analysis use
+  `keepLastIfActive: true` (≤1 active + 1 waiting per entity), resume
+  parsing uses a 60s `ttl`. Deliberately not a fixed `jobId` (a failed
+  job would block re-enqueues). Verified: 6 unit tests + live test —
+  5 concurrent profile PUTs started only 2 re-embedding jobs (1 active
+  + 1 keep-last follow-up) instead of 5.
+- **Concurrent profile-save race — FIXED (new defect, found by the
+  dedup test).** `getOrCreateCandidateForUser` raced check-then-insert:
+  5 concurrent PUTs returned 3× HTTP 500 (`23505
+  candidates_email_key`). Now `INSERT ... ON CONFLICT DO NOTHING` +
+  re-SELECT. Verified: new race test + live re-test 5 concurrent PUTs
+  → 5× 200, 0 errors.
+- **Malformed JSON bodies — FIXED.** `express.json()` SyntaxErrors
+  (status 400) were answered 500 by the central error handler. Now
+  4xx statuses are honoured (400 "Invalid JSON in request body", 413
+  stays 413). Verified live + 5 new unit tests.
+- **Security re-audit — 24/24 PASS.** Re-ran all prior fixes
+  (candidate/upload auth, rate limits, CORS allowlist, SQLi/XSS,
+  ownership, JWT tampering, reset tokens, helmet headers, no error
+  leakage). The one real defect found is the malformed-JSON 500 above.
+- **Email — implemented in code, BLOCKED (not PASS).** Nodemailer over
+  SMTP (env-only config, fail-closed 503); forgot-password emails the
+  reset link when configured. No delivery test has run (needs SMTP
+  credentials + Gaurav's approval to send to his own address), and
+  Render Free blocks outbound SMTP on 25/465/587 — delivery from the
+  free tier needs a paid plan or an HTTP email API.
+- **Responsive re-verified — 111/116, then 5/5 on re-test.** The 5
+  failures were landing `/` at 320–414px; root cause was the CDP
+  device-metrics override lag in the test harness (innerWidth was still
+  405 when measured), not the page. With viewport-settle polling the
+  landing is 0-overflow at all five widths, measured twice across the
+  12s waves-drift animation. No code change.
+- **AI / matching — scope stated honestly.** Local matching uses the
+  local-hash DEV-ONLY embedding model (no `OPENAI_API_KEY`); scores
+  prove the pipeline, never a real semantic result. The server's LLM
+  provider runs the deterministic mock (`AI_MOCK=true`) locally. Real
+  OpenAI/Gemini calls are BLOCKED on credentials Gaurav must paste.
+- **Code execution — local `unshare` sandbox only.** Judge0 is NOT
+  configured anywhere in the repo (grep: zero hits) and was not added.
+  The Lab's execution path is verified only via the local sandbox
+  (fail-closed, 30s timeout); do not describe it as Judge0-ready.
+- **Docker — NOT TESTED.** No `docker` binary exists in this VM, so no
+  image was built. Dockerfiles were reviewed/fixed (client `public/`
+  COPY removed, ai-service HEALTHCHECK added), but a build must be
+  verified on Render or a Docker-enabled machine before any claim.
+- **Test results (23 Nov 2026, all local):** server suite 111 pass /
+  0 fail / 1 skipped; ai-service pytest 10 pass; E2E assessment 62/62;
+  API flow 69/69; security 24/24; integrated E2E 28/28; responsive
+  111/116 + 5 re-verified; backup/restore rehearsed twice (exact
+  match). Migrations re-verified: fresh 46 tables / 130 indexes, legacy
+  67 tables / 230 indexes, idempotent.
+- **Postgres deadline — verified from Render's official docs:**
+  free Postgres expires **30 days after creation** + 14-day grace,
+  then deletion (older 90-day quotes are the former policy). Plan
+  assumes expiry 15 Dec 2026 — confirm the exact creation date in the
+  Render dashboard. Decision due 30 Nov 2026.
+- **Production is still unhealthy** (four blockers now: Redis
+  unreachable, `/api/jobs` 500, client API env var pending, ai-service
+  not deployed). Re-checked 23 Nov 2026 ~20:30 IST: client 200
+  (56,883 bytes), `/health` 503, `/api/jobs` 500, `/api/auth/me`
+  without token 401. No deployment was done in this mission, by
+  instruction.
+- **Still open (user decisions):** JWT in localStorage, stateless
+  logout (no token denylist), no error-monitoring service (Sentry etc.
+  — zero hits in the repo), WebSocket one-command guard under load NOT
+  TESTED, `job_match` notifications unwired, landing demo form not
+  wired to `/api/contact`, DPDP grievance-officer email unpublished,
+  GitHub-based assessment returns 409 (no GitHub OAuth), Monaco loads
+  from a CDN, no account-deletion endpoint.

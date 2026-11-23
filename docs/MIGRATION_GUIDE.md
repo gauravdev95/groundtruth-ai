@@ -200,3 +200,17 @@ Backup + restore was rehearsed separately — see
 `docs/POSTGRES_MIGRATION_PLAN.md` §2 (pg_dump → pg_restore, every count
 identical). Production migration itself is NOT done; it follows the plan
 in that document, before 15 Dec 2026.
+
+## Re-verification — 23 November 2026 (ultimate mission, Phase 1)
+
+Migrations re-run from scratch on independent fresh + legacy copies
+(`gt_ult_fresh`, `gt_ult_legacy`): fresh **46 tables, 130 indexes,
+jobs=2, users=2**; legacy **67 tables, 230 indexes, jobs=2, users=2,
+`users.role`=text, `idx_certificates_candidate` present**; re-runs
+idempotent on both. `001_init.sql` statement 15 confirmed:
+`CREATE INDEX IF NOT EXISTS idx_certificates_candidate ON certificates
+(candidate_id)`. Backup/restore rehearsed again the same day on the
+live local DB (`gt_p2_api` → `gt_ult_restore`, 568,523-byte dump):
+every count identical (46 tables, 130 indexes, 58 users, 13 jobs,
+9 applications, 24 embeddings, vector 0.8.7, dims 1536). See
+`docs/POSTGRES_MIGRATION_PLAN.md` §2 for the full table.

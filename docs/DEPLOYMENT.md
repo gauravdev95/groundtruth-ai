@@ -6,10 +6,10 @@ happens only after Gaurav's explicit approval.
 
 ## 0. Read this first — local vs production
 
-Everything verified so far (Phases 1–11) was verified **locally**: a local
-Postgres, local Redis, local servers on 127.0.0.1. Local verification
-proves the **code and migrations work**. It does **not** prove the
-production configuration works. The production configuration — Render
+Everything verified so far (Phases 0–19, ultimate mission, 23 Nov 2026)
+was verified **locally**: a local Postgres, local Redis, local servers on
+127.0.0.1. Local verification proves the **code and migrations work**. It
+does **not** prove the production configuration works. The production configuration — Render
 services, environment variables, build commands, the production database
 migration — is **unverified** until the checklist below is executed and
 its smoke tests pass. Do not treat a local fix as a production fix.
