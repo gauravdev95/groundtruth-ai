@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
-import { env } from "../config/env";
+import { emailConfigured, env } from "../config/env";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { resetPasswordMail, sendMail } from "../services/email";
 import { requireAuth, type AuthRequest } from "../middleware/auth";
 import {
   authRateLimit,
@@ -32,14 +33,15 @@ import {
 // Password policy (mirrors the old repo): ≥8 chars, upper + lower + digit
 // + special. The server is authoritative; the client mirrors it for UX only.
 //
-// Mail: this repo has NO mail sender configured (no SMTP settings anywhere),
-// so forgot-password cannot email the reset link yet. Behaviour is explicit:
-// the endpoint always returns the same generic message (it never reveals
-// whether the email exists), and ONLY when NODE_ENV=development it also
-// returns `resetUrl` in the response so the flow can be completed and tested
-// locally. In production the link is stored hashed server-side and goes
-// nowhere until a mail sender is wired — that is a known Phase 1 gap, not
-// a silent fallback. The raw token is never logged.
+// Mail (Phase 14, 23 Nov 2026): SMTP via Nodemailer (services/email.ts),
+// env-only (SMTP_HOST/PORT/SECURE/USER/PASS + EMAIL_FROM). When SMTP is
+// configured, forgot-password emails the reset link; when it is not, the
+// endpoint keeps its honest fallback — the link goes nowhere and ONLY
+// NODE_ENV=development returns `resetUrl` in the response so the flow can
+// be completed and tested locally (never in production, never logged).
+// Either way the response is the same generic message: it never reveals
+// whether the email exists. Delivery is untested until SMTP credentials
+// exist and a delivery test to Gaurav's own address is approved.
 
 const router = Router();
 
@@ -222,9 +224,19 @@ router.post(
       [user.id, tokenHash, expiresAt.toISOString()],
     );
     const resetUrl = `${env.frontendUrl.replace(/\/$/, "")}/auth/reset-password?token=${rawToken}`;
+    if (emailConfigured()) {
+      // SMTP is configured: email the link. A send failure must not leak
+      // whether the account exists, so it is logged server-side only and
+      // the generic reply is still returned (the user can retry).
+      try {
+        await sendMail({ to: email, ...resetPasswordMail(resetUrl) });
+      } catch {
+        console.error("[auth] password-reset email failed to send");
+      }
+    }
     if (env.nodeEnv === "development") {
-      // Dev-only: no mail sender exists yet, so the link is returned for
-      // local testing. NEVER returned in production. Never logged either way.
+      // Dev-only: the link is returned for local testing. NEVER returned
+      // in production. Never logged either way.
       res.json({ ...generic, resetUrl });
       return;
     }

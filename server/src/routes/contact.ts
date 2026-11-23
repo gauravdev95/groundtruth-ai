@@ -17,10 +17,11 @@ const contactSchema = z.object({
 // POST /api/contact — public contact / demo-request form.
 //
 // Stores the message in `contact_messages` and returns a success state.
-// No email is sent: no SMTP is configured, and the response says so
-// honestly ("we'll reach out") only in the sense that the message is now
-// stored for the team to read — the client copy makes clear the team
-// reviews stored messages. Rate-limited per IP to slow spam.
+// No email is sent from this form (an admin notification via the Phase 14
+// SMTP service — services/email.ts — is future work needing a notification
+// address). The response says so honestly: the message is stored for the
+// team to read and the client copy makes clear the team reviews stored
+// messages. Rate-limited per IP to slow spam.
 router.post(
   "/",
   rateLimit({ windowMs: 60_000, max: 5, keyPrefix: "contact" }),

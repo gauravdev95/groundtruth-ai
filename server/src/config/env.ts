@@ -48,10 +48,27 @@ export const env = {
   // Retention for raw monitoring event rows (days); verdicts and evaluation
   // summaries are never purged.
   monitoringRetentionDays: Number(process.env.MONITORING_RETENTION_DAYS ?? 90),
+  // Outgoing email via SMTP (Nodemailer — see services/email.ts). Any SMTP
+  // provider works (Gmail, SendGrid, SES, ...); no vendor SDK is bundled.
+  // All optional: when unset, mail is honestly unavailable (503 from the
+  // mail service; forgot-password keeps its dev resetUrl / generic reply).
+  // Credentials come only from the environment and are never logged.
+  smtpHost: process.env.SMTP_HOST ?? "",
+  smtpPort: Number(process.env.SMTP_PORT ?? 587),
+  smtpSecure: (process.env.SMTP_SECURE ?? "false").toLowerCase() === "true",
+  smtpUser: process.env.SMTP_USER ?? "",
+  smtpPass: process.env.SMTP_PASS ?? "",
+  emailFrom: process.env.EMAIL_FROM ?? "",
 } as const;
 
 export function cloudinaryConfigured(): boolean {
   return Boolean(
     env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret,
+  );
+}
+
+export function emailConfigured(): boolean {
+  return Boolean(
+    env.smtpHost && env.smtpUser && env.smtpPass && env.emailFrom,
   );
 }
