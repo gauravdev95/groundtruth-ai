@@ -103,6 +103,8 @@ steps here are manual dashboard actions.
 | `AI_MOCK` | `false` in production (omit it; default is false) | — |
 | `GITHUB_API_TOKEN` | GitHub PAT — optional, Gaurav creates it | No (60 req/hr unauthenticated without it) |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Cloudinary console | Yes for uploads/resume parsing; without them uploads return 503 |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | SMTP provider (Gmail / SendGrid / SES — any SMTP host; Nodemailer, wired in Phase 14) | Needed for forgot-password reset emails; without them no email is sent (dev `resetUrl` fallback only). **BLOCKED on Render Free: free web services cannot send outbound SMTP on ports 25/465/587 (Render docs) — email delivery needs a paid plan or an HTTP-based email API instead.** Delivery test to Gaurav's own address required before claiming email works. |
+| `AI_SERVICE_TIMEOUT_MS` / `AI_TIMEOUT_MS` / `AI_TEMPERATURE` / `AI_MAX_TOKENS` / `AI_RATE_LIMIT_PER_MIN` | Tunables (defaults 30000 / 30000 / 0.2 / 2000 / 30) | No |
 | `NODE_ENV` | `production` | Yes — controls the forgot-password behaviour (dev-only `resetUrl` is never returned in production) |
 | `PORT` | Set by Render | — |
 | `EXECUTION_SANDBOX` | `unshare` | No (default `unshare`; `disabled` fails closed) |
@@ -191,5 +193,8 @@ Never invent demo passwords, never commit them.**
 - The AI Interview + report feature and git/GitHub-connect: excluded by
   Gaurav's 17 Nov 2026 decision. Do not deploy them.
 - The Anima-design homepage: not published, awaits his verdict.
-- Mail sending for forgot-password: no SMTP is configured; reset links
-  go nowhere in production until a mail sender is wired (his decision).
+- Mail sending for forgot-password: SMTP is implemented in code (Phase 14,
+  Nodemailer; env vars in §4) but no credentials are set and no delivery
+  test has run. On Render Free, outbound SMTP (25/465/587) is blocked, so
+  delivery needs a paid plan or an HTTP email API. Do not claim email
+  works until a delivery test to Gaurav's own address passes.
