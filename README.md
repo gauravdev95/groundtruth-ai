@@ -7,9 +7,24 @@ by real evidence — GitHub activity, coding-platform performance, certificates,
 and code-grounded interviews — and candidates are matched to jobs two-way on
 dense vector embeddings.
 
-> **Phase 0** — repository & infrastructure scaffolding. See
-> [`docs/PHASE_ZERO.md`](docs/PHASE_ZERO.md) for the checklist and
-> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design.
+> **Status, 23 November 2026 — local completion (Phases 1–11).**
+> The full product is implemented and verified locally: real JWT auth, student
+> + recruiter flows, jobs/applications/pipeline, messaging, notifications,
+> assessments with a sandboxed code-execution Lab, AI matching (FastAPI
+> ai-service), mobile-responsive landing, and a security audit with fixes.
+> Local test evidence: server suite 96 pass / 0 fail / 1 skipped,
+> ai-service pytest 10 pass, E2E journey 62 pass / 0 fail, API flow 51/51.
+> **Nothing here is deployed yet.** The production deployment is a separate,
+> gated step — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the
+> checklist and the three open production blockers (Redis, `/api/jobs` 500,
+> client API env var). Local verification proves the code works locally
+> only; it does not prove the production configuration.
+>
+> Earlier phase docs: [`docs/PHASE_ZERO.md`](docs/PHASE_ZERO.md) (scaffolding),
+> [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md) (18 Nov audit + 23 Nov update),
+> [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md),
+> [`docs/POSTGRES_MIGRATION_PLAN.md`](docs/POSTGRES_MIGRATION_PLAN.md)
+> (**Postgres free tier expires 15 Dec 2026 — critical**).
 
 ## Architecture
 
@@ -17,6 +32,7 @@ dense vector embeddings.
                          ┌──────────────────────┐
                          │  client (Next.js)    │  :3000
                          │  landing + jobs list │
+                         │  + dashboards        │
                          └──────────┬───────────┘
                                     │ REST /api/*
                          ┌──────────▼───────────┐
@@ -24,7 +40,7 @@ dense vector embeddings.
                          │  Express + TS)       │
                          │  routes · queues     │
                          │  (BullMQ workers     │
-                         │   co-located, P0)    │
+                         │   co-located)        │
                          └──┬───────┬───────┬───┘
                             │       │       │
               ┌─────────────▼┐ ┌────▼────┐ ┌▼──────────────┐
@@ -86,26 +102,60 @@ npm run dev --workspace=client
 All variables are documented in [`.env.example`](.env.example). Each service
 also ships its own `.env.example` (`client/`, `server/`, `ai-service/`).
 Never commit a real `.env`. Cloudinary credentials come from the Cloudinary
-console; `OPENAI_API_KEY` is optional in Phase 0 — without it, ai-service uses
+console; `OPENAI_API_KEY` is optional — without it, ai-service uses
 a deterministic local-hash dev embedding (`model="local-hash-dev-only"`),
-which is **not** suitable for production matching.
+which is **not** suitable for production matching. `JWT_SECRET` is
+**required** — the server refuses to sign tokens without one
+(generate with `openssl rand -hex 32`).
+The production deployment checklist, including every variable that must be
+set on Render, lives in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-## Phase 0 scope
+## What is done (locally verified, 23 Nov 2026)
 
-- ✅ Monorepo: `client/` + `server/` + `ai-service/` (npm workspaces)
-- ✅ PostgreSQL + pgvector schema (`infra/postgres/001_init.sql`) + demo seed
-- ✅ Redis + BullMQ queues: `github-analysis`, `llm-parsing`, `vector-reembedding`
-- ✅ Cloudinary config + upload route + evidence-report helper
-- ✅ CI (typecheck, pytest, compose + SQL validation)
+- ✅ Real JWT auth (bcrypt 12 rounds, reset tokens hashed + single-use +
+  30-min expiry), role-based access (candidate / recruiter / admin),
+  ownership checks on jobs, applications, profiles, resumes and messages.
+- ✅ Student onboarding + profile + dashboard, recruiter dashboard +
+  pipeline + analytics, job posting (own company only), applications,
+  messaging, notifications, contact form.
+- ✅ Assessment system: profile strength, repo analysis, code challenge
+  with sandboxed execution (unshare namespaces, allowlisted commands,
+  fail-closed), hidden tests, evaluation, interview, verified profile.
+- ✅ AI matching: FastAPI ai-service (`/embed`, `/match`, `/parse-resume`,
+  `/analyze-repo`) wired to Express with timeout + retry; pgvector 1536-dim
+  embeddings; mock LLM provider when no key is set (honestly labelled).
+- ✅ Demo accounts: idempotent seed script (`npm run seed:demo`,
+  passwords from env only) — **not** run against production.
+- ✅ Mobile responsive: landing + all app pages, 0 horizontal overflow at
+  320/360/375/390/414/768/1280 (verified in headless Chrome).
+- ✅ Security audit (23 Nov): fixed public candidate PII endpoints, public
+  upload endpoint, missing auth rate limits, wide-open CORS, unbounded
+  WS commands. See `docs/FINAL_AUDIT.md` for the per-item findings.
+- ✅ Migrations `000`–`009` verified on fresh AND legacy-schema databases,
+  idempotent re-runs. See `docs/MIGRATION_GUIDE.md`.
+- ✅ CI (typecheck, pytest, compose + SQL validation).
 
-## What is NOT done yet
+## What is NOT done yet (needs Gaurav's decision / action)
 
-- **No real auth** — server has only a placeholder API-key check
-  (`src/middleware/auth.ts`), clearly marked. Real auth (JWT/OAuth) is Phase 1.
-- **No production embedding key** — the local-hash fallback is dev-only.
-- **Workers co-located** — BullMQ workers run inside the server process
-  in Phase 0 (`src/index.ts`); they split into standalone worker processes
-  in Phase 1.
-- No frontend auth, dashboards, or interview UI yet; the client is a landing
-  page + jobs list.
-- No vector re-embedding on a schedule; embeddings are created on demand.
+- **No production deployment.** The live Render deployment is unhealthy
+  (`/health` 503 Redis unreachable, `/api/jobs` 500, client built without
+  `NEXT_PUBLIC_API_URL`). Deployment happens only after his explicit
+  approval — see `docs/DEPLOYMENT.md`.
+- **PostgreSQL free tier expires 15 Dec 2026 (critical).** See
+  `docs/POSTGRES_MIGRATION_PLAN.md` — backup by 8 Dec, cutover by 12 Dec,
+  decision (Render Starter upgrade vs new provider) by 30 Nov.
+- **Demo accounts are not seeded in production** — needs his approval +
+  passwords he supplies.
+- **No mail sender** — forgot-password reset links go nowhere in
+  production (dev returns the link for testing only).
+- **AI keys not set in production** — no `AI_API_KEY` / `AI_MODEL` on the
+  server, no `OPENAI_API_KEY` on ai-service, no `GITHUB_API_TOKEN`;
+  the app runs on the labelled mock provider / local-hash embeddings
+  until he pastes them in the Render dashboard.
+- **AI Interview + report and git/GitHub-connect are excluded** by his
+  17 Nov 2026 decision; the 18 Nov assessment-interview code is held as
+  disputed, not approved. The Anima-design homepage is not published
+  (awaits his verdict).
+- Open security notes (user decisions): JWT lives in localStorage
+  (XSS-sensitive by design), logout is stateless (no token denylist),
+  WS terminal monitoring stores a 500-char command-output excerpt.

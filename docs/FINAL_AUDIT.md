@@ -320,3 +320,51 @@ after the builds (it is build output, not a source change).
 ai-service pytest 9/9; client `tsc` + build pass; migrations 001–008 apply
 cleanly on a fresh database (46 tables); E2E 62/62 twice; local curl checks
 pass (`/health` ok, client home + legal pages 200).
+
+---
+
+# Update — 23 November 2026 (completion Phases 7–11, local only)
+
+**Repo HEAD:** `4808f74` (Phase 10) at the time of writing; Phase 11 docs
+follow in the same series. All commits are local only (no push).
+
+## What changed since the 18 Nov audit
+
+- **Landing overflow (§2 of the 18 Nov audit) — FIXED, root cause corrected.**
+  The audit prescribed making `.foot-cols` single-column. Measurement
+  proved that wrong: `.foot-cols` min-content is only 212px. The real
+  cause was the footer demo-form email input's default `size=20`
+  (231px intrinsic min width) forcing `.foot-right` to 381px and the
+  single-column `.foot` grid track to 381px, so the document measured a
+  constant 418px at every viewport ≤414px. Fixed in
+  `client/src/app/page.tsx` (`.foot` track `minmax(0,1fr)`,
+  `min-width:0` on grid children, form wraps ≤480px, Sign In moves into
+  the hamburger menu, KPI grid fix at 320px, hero headline fix ≤360px).
+  Verified in headless Chrome 159: **42/42 page × width checks,
+  scrollWidth == viewport** (`/`, `/jobs`, `/auth/login`, `/auth/signup`,
+  `/terms`, `/contact` at 320/360/375/390/414/768/1280) + 26
+  authenticated-page checks at 390/768, all 0 overflow. Screenshots
+  visually reviewed (landing footer/menu/hero at 390 and 320).
+- **CORS (§3 finding) — FIXED.** Was `Access-Control-Allow-Origin: *`.
+  Now an allowlist (`FRONTEND_URL` + localhost:3000 + 127.0.0.1:3000),
+  verified live: evil origin gets no ACAO header, local client origin
+  gets one. Production needs `FRONTEND_URL` set to the client origin on
+  Render (see `docs/DEPLOYMENT.md`).
+- **Auth gaps — FIXED.** `GET/POST /api/candidates` was public (full rows
+  incl. email, unauthenticated creation); `POST /api/uploads` was public
+  with a client-supplied `candidate_id`. Both now require auth + roles +
+  ownership. Login/forgot/reset/register now rate-limited (login 5/min,
+  matching the old repo's policy). Verified live: 20/20 checks.
+- **JWT in localStorage, stateless logout, no mail sender — still open**
+  (user decisions, recorded in the progress report and the final report).
+- **Test results (23 Nov, all local):** server suite 96 pass / 0 fail /
+  1 skipped (live GitHub test, needs `GITHUB_LIVE=1`); ai-service pytest
+  10 pass; E2E 62 pass / 0 fail; API flow 51/51; security checks 20/20;
+  client build pass; migrations fresh (46 tables) + legacy (67 tables),
+  idempotent.
+- **Postgres:** free tier expires **15 Dec 2026 (critical)** — see
+  `docs/POSTGRES_MIGRATION_PLAN.md`. Backup/restore rehearsed locally
+  (exact match on all counts).
+- **Production is still unhealthy** (same three blockers as §1 of
+  `docs/DEPLOYMENT.md`: Redis unreachable, `/api/jobs` 500, client API
+  env var pending). No deployment was done in Phases 7–11, by instruction.

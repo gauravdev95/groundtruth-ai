@@ -180,3 +180,23 @@ pending the user's deploy decision (see the completion report).
 - The live database's exact current schema has never been inspected
   read-only from here; the legacy reproduction is the old Alembic head, which
   is the best available stand-in.
+
+---
+
+## Re-verification — 23 November 2026 (Phase 9)
+
+The migrations were re-run from scratch after the Phase 7–8 code changes
+(migrations themselves unchanged since Phase 1):
+
+- Fresh database `gt_p9_fresh` (empty + `npm run migrate`): **46 tables,
+  130 indexes, jobs=2, users=2, `users.role`=text,
+  `idx_certificates_candidate` present**. Exit 0.
+- Legacy database `gt_p9_legacy` (copy of pristine old Alembic schema
+  `gt_old_pristine`, 34 tables + `npm run migrate`): **67 tables,
+  230 indexes, jobs=2, users=2, role=text, idx present**. Exit 0.
+- Re-run of `npm run migrate` on both: idempotent (still 46 / 67 tables).
+
+Backup + restore was rehearsed separately — see
+`docs/POSTGRES_MIGRATION_PLAN.md` §2 (pg_dump → pg_restore, every count
+identical). Production migration itself is NOT done; it follows the plan
+in that document, before 15 Dec 2026.
