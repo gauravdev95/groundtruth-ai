@@ -1,0 +1,1470 @@
+import { pool } from "../config/db";
+import { env } from "../config/env";
+import { ApiError } from "../middleware/errorHandler";
+import { chatJson, llmConfigured } from "./llm";
+import { categoryForScore, getFramework } from "./competencyScoringService";
+import { FRAMEWORK_VERSION } from "../config/competencyFramework";
+import {
+  loadInterviewForCandidate,
+  INTERVIEW_DIMENSIONS,
+  type InterviewDimensionKey,
+  type InterviewQuestionRow,
+  type InterviewRow,
+} from "./interview";
+import { notifyCandidate } from "./notifications";
+import type { Pool, PoolClient } from "pg";
+
+/** Either the shared pool or one transaction client — helpers that run
+ *  inside a transaction MUST take the transaction client, or they cannot
+ *  see the rows the transaction just inserted (e.g. a new follow-up). */
+type Db = Pool | PoolClient;
+
+// ── Real AI technical interview — session flow (Phase C) ─────────────────
+// Lifecycle: not_started → intro → ready → in_progress → completed | expired.
+//   * Questions are pre-generated (exactly 7, frozen) by generateInterview
+//     BEFORE any session exists — nothing is generated during the live
+//     interview except at most ONE follow-up (Partial answers only).
+//   * One question at a time: the session state returns ONLY the current
+//     question. Future questions, expected points and rubrics are never
+//     sent to the candidate.
+//   * Timers are server-authoritative: the per-question deadline and the
+//     session expiry are enforced here; a late submit is rejected (410),
+//     never silently accepted. The client timer is display-only.
+//   * Answers are insert-once and immutable (migration 011 trigger);
+//     a duplicate submit is a 409.
+//   * AI calls go through llm.ts only. When the LLM is not configured the
+//     deterministic evaluator runs and the record is labelled provider
+//     "mock". When the LLM IS configured but the call fails, the answer is
+//     retained with evaluation status "pending" and NO score — a fabricated
+//     score is never substituted.
+//   * Text interview only — no voice. Judge0 is NOT configured.
+
+export interface InterviewSessionRow {
+  id: string;
+  interview_id: string;
+  candidate_id: string;
+  status: string;
+  started_at: string | null;
+  expires_at: string | null;
+  readiness_ack_at: string | null;
+  completed_at: string | null;
+  current_question_id: string | null;
+  current_question_shown_at: string | null;
+  current_question_deadline_at: string | null;
+  questions_total: number;
+  follow_ups_used: number;
+  explain_again_count: number;
+  explain_again_by_question: Record<string, number>;
+  created_at: string;
+  updated_at: string;
+}
+
+export const SESSION_ACTIVE_STATUSES = ["not_started", "intro", "ready", "in_progress"];
+
+export type AnswerOutcome = "complete" | "partial" | "missed" | "pending";
+
+export interface SessionAnswerEvaluation {
+  dimensions: Record<InterviewDimensionKey, number | null>;
+  method: "llm" | "deterministic";
+  provider: "live" | "mock";
+  model: string;
+  notes: string;
+  /** "scored" when dimensions carry real numbers; "pending" when the AI
+   *  evaluation failed and no score was substituted. */
+  status: "scored" | "pending";
+  error?: string;
+}
+
+export interface SessionReport {
+  interviewId: string;
+  assessmentId: string | null;
+  roleId: string;
+  frameworkVersion: string;
+  finalScore: number | null;
+  dimensionAverages: Record<string, number | null>;
+  competencyScores: {
+    competencyId: string;
+    competencyName: string | null;
+    score: number | null;
+    category: string | null;
+    questionsAnswered: number;
+  }[];
+  perQuestion: {
+    questionId: string;
+    question: string;
+    category: string;
+    competencyId: string | null;
+    competencyName: string | null;
+    difficulty: string | null;
+    score: number | null;
+    evaluation: Record<string, unknown> | null;
+    originalAnswer: string | null;
+    followUp: {
+      questionId: string;
+      question: string;
+      answer: string | null;
+      score: number | null;
+      evaluation: Record<string, unknown> | null;
+    } | null;
+    timeSpentSeconds: number | null;
+    status: "answered" | "pending_evaluation" | "unanswered";
+  }[];
+  strengths: string[];
+  knowledgeGaps: string[];
+  learningAreas: string[];
+  timing: { totalSeconds: number | null; perQuestionSeconds: (number | null)[] };
+  followUpsUsed: number;
+  pendingEvaluations: number;
+  generatedAt: string;
+}
+
+function perQuestionSeconds(): number {
+  return env.interviewPerQuestionSeconds;
+}
+
+function sessionTotalSeconds(): number {
+  return env.interviewSessionTotalSeconds;
+}
+
+function shortAnswerWords(): number {
+  return env.interviewShortAnswerWords;
+}
+
+function explainAgainPerQuestion(): number {
+  return env.interviewExplainAgainPerQuestion;
+}
+
+function explainAgainPerSession(): number {
+  return env.interviewExplainAgainPerSession;
+}
+
+function wordCount(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function distinctiveWords(text: string): string[] {
+  return [...new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3))];
+}
+
+/** An expected point counts as covered when ≥40% of its distinctive words appear. */
+function pointCovered(point: string, answerLower: string): boolean {
+  const words = distinctiveWords(point);
+  if (words.length === 0) return false;
+  const hits = words.filter((w) => answerLower.includes(w)).length;
+  return hits / words.length >= 0.4;
+}
+
+function normalizeForCheck(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Safety check for Explain Again / follow-up text: true when `text`
+ * contains an expected-answer point (full point, or any 6-word window of
+ * one). Used to guarantee a rephrase never leaks the expected answer.
+ */
+export function containsExpectedAnswer(text: string, expectedPoints: string[]): boolean {
+  const hay = normalizeForCheck(text);
+  for (const point of expectedPoints) {
+    const norm = normalizeForCheck(point);
+    if (!norm) continue;
+    if (hay.includes(norm)) return true;
+    const words = norm.split(" ");
+    for (let i = 0; i + 6 <= words.length; i++) {
+      if (hay.includes(words.slice(i, i + 6).join(" "))) return true;
+    }
+  }
+  return false;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+// ── Scoring ──────────────────────────────────────────────────────────────
+
+const SessionAnswerSchema = (u: unknown): Record<InterviewDimensionKey, number> & { notes: string } => {
+  const o = u as Record<string, unknown>;
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+  };
+  return {
+    technicalCorrectness: num(o.technicalCorrectness),
+    depthOfUnderstanding: num(o.depthOfUnderstanding),
+    relevance: num(o.relevance),
+    projectEvidence: num(o.projectEvidence),
+    communicationClarity: num(o.communicationClarity),
+    notes: typeof o.notes === "string" ? o.notes : "",
+  };
+};
+
+/** Deterministic per-answer evaluation: expected-point coverage + depth bands. */
+export function evaluateSessionAnswerDeterministic(
+  question: string,
+  answer: string,
+  expectedPoints: string[],
+  contextTerms: string[],
+): SessionAnswerEvaluation {
+  const lower = answer.toLowerCase();
+  const covered = expectedPoints.filter((p) => pointCovered(p, lower));
+  const coverage = expectedPoints.length ? covered.length / expectedPoints.length : 0;
+  const words = wordCount(answer);
+  const depthBand = words < 20 ? 30 : words < 60 ? 55 : words < 150 ? 75 : 85;
+  const sentences = answer.split(/[.!?]+/).filter((s) => s.trim().length > 3).length;
+  const termHits = contextTerms.filter((t) => t && lower.includes(t.toLowerCase())).length;
+  const projectEvidence = contextTerms.length
+    ? Math.round((termHits / contextTerms.length) * 70 + (words >= 20 ? 15 : 0))
+    : Math.round(coverage * 50 + (words >= 20 ? 15 : 0));
+  const communicationClarity =
+    words < 10 ? 35 : words < 20 ? 55 : Math.min(90, 70 + (sentences >= 3 ? 10 : 0));
+  return {
+    dimensions: {
+      technicalCorrectness: Math.round(coverage * 70 + (words >= 20 ? 15 : 0)),
+      depthOfUnderstanding: Math.round(coverage * 60 + depthBand * 0.4),
+      relevance: question.length > 0 && words >= 10 ? 70 : 40,
+      projectEvidence,
+      communicationClarity,
+    },
+    method: "deterministic",
+    provider: "mock",
+    model: "mock",
+    notes:
+      covered.length > 0
+        ? `Answer covered ${covered.length} of ${expectedPoints.length} expected point(s).`
+        : "Answer did not cover the expected points for this question.",
+    status: "scored",
+  };
+}
+
+function weightedScore(dimensions: Record<InterviewDimensionKey, number | null>): number | null {
+  let total = 0;
+  let weightSum = 0;
+  for (const d of INTERVIEW_DIMENSIONS) {
+    const v = dimensions[d.key];
+    if (v === null || v === undefined) continue;
+    total += v * (d.weight / 100);
+    weightSum += d.weight / 100;
+  }
+  if (weightSum === 0) return null;
+  return round2(total / weightSum);
+}
+
+/**
+ * Score one answer on the 5 Phase C dimensions. LLM-first when configured;
+ * on LLM failure the answer is kept with status "pending" and NO score is
+ * substituted. When no LLM is configured the deterministic evaluator runs
+ * and the record is labelled provider "mock".
+ */
+export async function scoreSessionAnswer(opts: {
+  question: string;
+  answer: string;
+  expectedPoints: string[];
+  contextTerms: string[];
+}): Promise<SessionAnswerEvaluation> {
+  if (llmConfigured()) {
+    try {
+      const scored = await chatJson(
+        {
+          system:
+            "You are a senior technical interviewer evaluating one interview answer. Judge engineering knowledge only — never penalise accent, grammar, or language proficiency. Score 0-100 per dimension. Return strict JSON {technicalCorrectness, depthOfUnderstanding, relevance, projectEvidence, communicationClarity, notes}.",
+          user: JSON.stringify({
+            question: opts.question,
+            answer: opts.answer,
+            expectedPoints: opts.expectedPoints,
+          }),
+          jsonMode: true,
+        },
+        SessionAnswerSchema,
+      );
+      return {
+        dimensions: {
+          technicalCorrectness: scored.technicalCorrectness,
+          depthOfUnderstanding: scored.depthOfUnderstanding,
+          relevance: scored.relevance,
+          projectEvidence: scored.projectEvidence,
+          communicationClarity: scored.communicationClarity,
+        },
+        method: "llm",
+        provider: "live",
+        model: process.env.AI_MODEL ?? env.aiModel,
+        notes: scored.notes,
+        status: "scored",
+      };
+    } catch {
+      // Live AI failed: retain the answer, mark the evaluation pending.
+      // NEVER substitute a fabricated score.
+      return {
+        dimensions: {
+          technicalCorrectness: null,
+          depthOfUnderstanding: null,
+          relevance: null,
+          projectEvidence: null,
+          communicationClarity: null,
+        },
+        method: "llm",
+        provider: "live",
+        model: process.env.AI_MODEL ?? env.aiModel,
+        notes: "AI evaluation failed — answer retained, evaluation pending.",
+        status: "pending",
+        error: "AI evaluation unavailable at scoring time; no score was substituted.",
+      };
+    }
+  }
+  return evaluateSessionAnswerDeterministic(
+    opts.question,
+    opts.answer,
+    opts.expectedPoints,
+    opts.contextTerms,
+  );
+}
+
+function outcomeForScore(score: number | null): AnswerOutcome {
+  if (score === null) return "pending";
+  if (score >= 60) return "complete";
+  if (score >= 40) return "partial";
+  return "missed";
+}
+
+// ── Session loading ──────────────────────────────────────────────────────
+
+async function loadQuestions(interviewId: string, db: Db = pool): Promise<InterviewQuestionRow[]> {
+  const res = await db.query(
+    `SELECT * FROM interview_questions WHERE interview_id = $1 ORDER BY question_order ASC`,
+    [interviewId],
+  );
+  return res.rows as InterviewQuestionRow[];
+}
+
+async function loadActiveSession(
+  interviewId: string,
+): Promise<InterviewSessionRow | null> {
+  const res = await pool.query(
+    `SELECT * FROM interview_sessions WHERE interview_id = $1
+      AND status = ANY($2::text[]) ORDER BY created_at DESC LIMIT 1`,
+    [interviewId, SESSION_ACTIVE_STATUSES],
+  );
+  return (res.rows[0] as InterviewSessionRow | undefined) ?? null;
+}
+
+async function loadLatestSession(
+  interviewId: string,
+): Promise<InterviewSessionRow | null> {
+  const res = await pool.query(
+    `SELECT * FROM interview_sessions WHERE interview_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [interviewId],
+  );
+  return (res.rows[0] as InterviewSessionRow | undefined) ?? null;
+}
+
+function toPublicQuestion(
+  q: InterviewQuestionRow,
+  questionNumber: number,
+  totalQuestions: number,
+  deadlineAt: string | null,
+): Record<string, unknown> {
+  const now = Date.now();
+  const deadlineMs = deadlineAt ? Date.parse(deadlineAt) : null;
+  return {
+    id: q.id,
+    questionNumber,
+    totalQuestions,
+    category: q.category,
+    competencyId: q.competency_id,
+    difficulty: q.difficulty,
+    question: q.question,
+    maxTimeSeconds: q.max_time_seconds,
+    deadlineAt,
+    timeRemainingSeconds:
+      deadlineMs === null ? null : Math.max(0, Math.round((deadlineMs - now) / 1000)),
+  };
+}
+
+interface SessionState {
+  session: {
+    id: string;
+    interviewId: string;
+    status: string;
+    startedAt: string | null;
+    expiresAt: string | null;
+    timeRemainingSeconds: number | null;
+    readinessAckAt: string | null;
+    completedAt: string | null;
+    followUpsUsed: number;
+    explainAgainCount: number;
+    explainAgainRemaining: number;
+  };
+  currentQuestion: Record<string, unknown> | null;
+  progress: { answered: number; total: number; currentNumber: number | null };
+  allAnswered: boolean;
+  rules: {
+    questionsTotal: number;
+    perQuestionSeconds: number;
+    sessionTotalSeconds: number;
+    maxFollowUps: number;
+    maxExplainAgainPerQuestion: number;
+    maxExplainAgainPerSession: number;
+    shortAnswerWords: number;
+  };
+}
+
+const INTERVIEW_RULES = {
+  questionsTotal: 7,
+  perQuestionSeconds: perQuestionSeconds(),
+  sessionTotalSeconds: sessionTotalSeconds(),
+  maxFollowUps: 1,
+  maxExplainAgainPerQuestion: explainAgainPerQuestion(),
+  maxExplainAgainPerSession: explainAgainPerSession(),
+  shortAnswerWords: shortAnswerWords(),
+};
+
+async function buildState(
+  session: InterviewSessionRow,
+  current: InterviewQuestionRow | null,
+  questions: InterviewQuestionRow[],
+): Promise<SessionState> {
+  const answeredOriginal = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM interview_answers ia
+      JOIN interview_questions iq ON iq.id = ia.question_id
+     WHERE iq.interview_id = $1 AND iq.source = 'pre_generated'`,
+    [session.interview_id],
+  );
+  const answeredFollowUp = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM interview_followups
+     WHERE interview_id = $1 AND answer IS NOT NULL`,
+    [session.interview_id],
+  );
+  const answered = answeredOriginal.rows[0].n + answeredFollowUp.rows[0].n;
+  const total = questions.length;
+  const now = Date.now();
+  const expiresMs = session.expires_at ? Date.parse(session.expires_at) : null;
+  const currentNumber = current
+    ? questions.findIndex((q) => q.id === current.id) + 1
+    : null;
+  return {
+    session: {
+      id: session.id,
+      interviewId: session.interview_id,
+      status: session.status,
+      startedAt: session.started_at,
+      expiresAt: session.expires_at,
+      timeRemainingSeconds:
+        expiresMs === null ? null : Math.max(0, Math.round((expiresMs - now) / 1000)),
+      readinessAckAt: session.readiness_ack_at,
+      completedAt: session.completed_at,
+      followUpsUsed: session.follow_ups_used,
+      explainAgainCount: session.explain_again_count,
+      explainAgainRemaining: Math.max(
+        0,
+        explainAgainPerSession() - session.explain_again_count,
+      ),
+    },
+    currentQuestion: current
+      ? toPublicQuestion(
+          current,
+          currentNumber ?? 1,
+          total,
+          session.current_question_deadline_at,
+        )
+      : null,
+    progress: { answered, total, currentNumber },
+    allAnswered: answered >= total && total > 0,
+    rules: INTERVIEW_RULES,
+  };
+}
+
+/** Next unanswered question AFTER the given order (used when a
+ *  question's deadline expired: the expired question stays unanswered
+ *  and must be skipped, not re-served with a fresh deadline). */
+async function findNextUnansweredAfter(
+  interviewId: string,
+  questions: InterviewQuestionRow[],
+  afterOrder: number,
+  db: Db = pool,
+): Promise<InterviewQuestionRow | null> {
+  const later = questions.filter((q) => q.question_order > afterOrder);
+  return findNextUnanswered(interviewId, later, db);
+}
+
+/** Find the next unanswered question in order (follow-ups sort inline). */
+async function findNextUnanswered(
+  interviewId: string,
+  questions: InterviewQuestionRow[],
+  db: Db = pool,
+): Promise<InterviewQuestionRow | null> {
+  const answered = await db.query(
+    `SELECT question_id FROM interview_answers ia
+      JOIN interview_questions iq ON iq.id = ia.question_id
+     WHERE iq.interview_id = $1`,
+    [interviewId],
+  );
+  const answeredIds = new Set(answered.rows.map((r) => r.question_id as string));
+  const answeredFollowUps = await db.query(
+    `SELECT question_id FROM interview_followups WHERE interview_id = $1 AND answer IS NOT NULL`,
+    [interviewId],
+  );
+  for (const r of answeredFollowUps.rows) answeredIds.add(r.question_id as string);
+  return questions.find((q) => !answeredIds.has(q.id)) ?? null;
+}
+
+async function setCurrentQuestion(
+  db: Db,
+  sessionId: string,
+  question: InterviewQuestionRow | null,
+): Promise<void> {
+  const now = new Date();
+  const deadline = question
+    ? new Date(now.getTime() + question.max_time_seconds * 1000)
+    : null;
+  await db.query(
+    `UPDATE interview_sessions
+        SET current_question_id = $1, current_question_shown_at = $2,
+            current_question_deadline_at = $3, updated_at = now()
+      WHERE id = $4`,
+    [
+      question?.id ?? null,
+      question ? now.toISOString() : null,
+      deadline?.toISOString() ?? null,
+      sessionId,
+    ],
+  );
+}
+
+/** Finalise a session: build + persist the immutable report, mark the
+ *  interview completed. Used by the explicit finish endpoint AND by the
+ *  session-expiry path (terminal status "expired"). */
+async function finalizeSession(
+  db: Db,
+  interview: InterviewRow,
+  session: InterviewSessionRow,
+  terminalStatus: "completed" | "expired",
+): Promise<SessionReport> {
+  const report = await computeSessionReport(interview, session);
+  const existing = await db.query(
+    `SELECT id FROM interview_reports WHERE interview_id = $1`,
+    [interview.id],
+  );
+  if (!existing.rows.length) {
+    await db.query(
+      `INSERT INTO interview_reports
+         (interview_id, candidate_id, assessment_id, role_id, framework_version,
+          final_score, dimension_averages, competency_scores, report)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        interview.id,
+        interview.candidate_id,
+        interview.assessment_id,
+        report.roleId,
+        report.frameworkVersion,
+        report.finalScore,
+        JSON.stringify(report.dimensionAverages),
+        JSON.stringify(report.competencyScores),
+        JSON.stringify(report),
+      ],
+    );
+  }
+  const transcript = report.perQuestion.map((p) => ({
+    category: p.category,
+    question: p.question,
+    answer: p.originalAnswer,
+    score: p.score,
+    evaluation: p.evaluation,
+  }));
+  await db.query(
+    `UPDATE interviews SET score = $1, report = $2, status = 'completed', transcript = $3 WHERE id = $4`,
+    [report.finalScore, JSON.stringify(report), JSON.stringify(transcript), interview.id],
+  );
+  await db.query(
+    `UPDATE interview_sessions
+        SET status = $1, completed_at = now(), current_question_id = NULL,
+            current_question_deadline_at = NULL, updated_at = now()
+      WHERE id = $2`,
+    [terminalStatus, session.id],
+  );
+  return report;
+}
+
+async function computeSessionReport(
+  interview: InterviewRow,
+  session: InterviewSessionRow,
+): Promise<SessionReport> {
+  const questions = await loadQuestions(interview.id);
+  const answers = await pool.query(
+    `SELECT ia.* FROM interview_answers ia
+      JOIN interview_questions iq ON iq.id = ia.question_id
+     WHERE iq.interview_id = $1`,
+    [interview.id],
+  );
+  const answerByQuestion = new Map<string, Record<string, unknown>>();
+  for (const r of answers.rows) answerByQuestion.set(r.question_id as string, r);
+  const followups = await pool.query(
+    `SELECT * FROM interview_followups WHERE interview_id = $1`,
+    [interview.id],
+  );
+  const followupByOriginal = new Map<string, Record<string, unknown>>();
+  const followupByQuestion = new Map<string, Record<string, unknown>>();
+  for (const r of followups.rows) {
+    followupByOriginal.set(r.original_question_id as string, r);
+    followupByQuestion.set(r.question_id as string, r);
+  }
+  const framework = getFramework(FRAMEWORK_VERSION);
+  const roleId =
+    (questions[0]?.context?.roleId as string | undefined) ?? "unknown";
+  const frameworkVersion =
+    questions[0]?.framework_version ?? FRAMEWORK_VERSION;
+  const role = framework.roles.find((r) => r.roleId === roleId);
+  const competencyName = (id: string | null): string | null => {
+    if (!id || !role) return null;
+    return role.competencies.find((c) => c.id === id)?.name ?? null;
+  };
+
+  const perQuestion: SessionReport["perQuestion"] = [];
+  const effectiveScores: number[] = [];
+  const dimSums: Record<string, { sum: number; n: number }> = {};
+  const competencyGroups = new Map<string, number[]>();
+  let pendingEvaluations = 0;
+  const timeSpent: (number | null)[] = [];
+  let totalSeconds = 0;
+
+  for (const q of questions.filter((x) => x.source === "pre_generated")) {
+    const ans = answerByQuestion.get(q.id);
+    const fu = followupByOriginal.get(q.id);
+    const fuAns = fu && fu.answer ? fu : null;
+    // Effective score: a follow-up answer replaces the original score for
+    // the competency (the follow-up re-tests the same weak point).
+    const effectiveEval = (fuAns?.evaluation as Record<string, unknown> | undefined) ??
+      (ans?.evaluation as Record<string, unknown> | undefined) ??
+      null;
+    const effectiveScore =
+      fuAns && fuAns.score !== null && fuAns.score !== undefined
+        ? Number(fuAns.score)
+        : ans && ans.score !== null && ans.score !== undefined
+          ? Number(ans.score)
+          : null;
+    const status =
+      effectiveScore !== null
+        ? "answered"
+        : effectiveEval && (effectiveEval as { status?: string }).status === "pending"
+          ? "pending_evaluation"
+          : ans
+            ? "pending_evaluation"
+            : "unanswered";
+    if (status === "pending_evaluation") pendingEvaluations += 1;
+    if (effectiveScore !== null) {
+      effectiveScores.push(effectiveScore);
+      if (q.competency_id) {
+        const arr = competencyGroups.get(q.competency_id) ?? [];
+        arr.push(effectiveScore);
+        competencyGroups.set(q.competency_id, arr);
+      }
+    }
+    if (effectiveEval && (effectiveEval as { status?: string }).status === "scored") {
+      const dims = (effectiveEval as { dimensions?: Record<string, number | null> }).dimensions ?? {};
+      for (const d of INTERVIEW_DIMENSIONS) {
+        const v = dims[d.key];
+        if (typeof v === "number") {
+          const slot = dimSums[d.key] ?? { sum: 0, n: 0 };
+          slot.sum += v;
+          slot.n += 1;
+          dimSums[d.key] = slot;
+        }
+      }
+    }
+    const spent =
+      ans && ans.time_spent_seconds !== null && ans.time_spent_seconds !== undefined
+        ? Number(ans.time_spent_seconds)
+        : null;
+    timeSpent.push(spent);
+    if (spent !== null) totalSeconds += spent;
+    perQuestion.push({
+      questionId: q.id,
+      question: q.question,
+      category: q.category,
+      competencyId: q.competency_id,
+      competencyName: competencyName(q.competency_id),
+      difficulty: q.difficulty,
+      score: effectiveScore,
+      evaluation: effectiveEval,
+      originalAnswer: (ans?.answer as string | undefined) ?? null,
+      followUp: fu
+        ? {
+            questionId: fu.question_id as string,
+            question:
+              questions.find((x) => x.id === fu.question_id)?.question ?? "",
+            answer: (fu.answer as string | undefined) ?? null,
+            score:
+              fu.score !== null && fu.score !== undefined ? Number(fu.score) : null,
+            evaluation: (fu.evaluation as Record<string, unknown> | undefined) ?? null,
+          }
+        : null,
+      timeSpentSeconds: spent,
+      status,
+    });
+  }
+
+  const finalScore =
+    effectiveScores.length > 0
+      ? round2(effectiveScores.reduce((s, v) => s + v, 0) / effectiveScores.length)
+      : null;
+  const dimensionAverages: Record<string, number | null> = {};
+  for (const d of INTERVIEW_DIMENSIONS) {
+    const slot = dimSums[d.key];
+    dimensionAverages[d.key] = slot && slot.n > 0 ? round2(slot.sum / slot.n) : null;
+  }
+  const competencyScores = [...competencyGroups.entries()].map(([id, scores]) => {
+    const score = round2(scores.reduce((s, v) => s + v, 0) / scores.length);
+    return {
+      competencyId: id,
+      competencyName: competencyName(id),
+      score,
+      category: categoryForScore(score, framework).label,
+      questionsAnswered: scores.length,
+    };
+  });
+  const strengths = competencyScores
+    .filter((c) => (c.score ?? 0) >= 70)
+    .map((c) => `Strong on ${c.competencyName ?? c.competencyId}.`);
+  const gaps = competencyScores
+    .filter((c) => (c.score ?? 0) < 50)
+    .map((c) => c.competencyName ?? c.competencyId);
+  const startedMs = session.started_at ? Date.parse(session.started_at) : null;
+  const endedMs = session.completed_at
+    ? Date.parse(session.completed_at)
+    : Date.now();
+  return {
+    interviewId: interview.id,
+    assessmentId: interview.assessment_id,
+    roleId,
+    frameworkVersion,
+    finalScore,
+    dimensionAverages,
+    competencyScores,
+    perQuestion,
+    strengths,
+    knowledgeGaps: gaps,
+    learningAreas: [...new Set(gaps)],
+    timing: {
+      totalSeconds: startedMs !== null ? Math.round((endedMs - startedMs) / 1000) : null,
+      perQuestionSeconds: timeSpent,
+    },
+    followUpsUsed: session.follow_ups_used,
+    pendingEvaluations,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+// ── Session lifecycle ────────────────────────────────────────────────────
+
+/**
+ * Start (or resume) the interview session. Creates the session in status
+ * "intro" and returns the intro/rules payload. Idempotent while a session
+ * is active. Requires exactly 7 frozen pre-generated questions — legacy
+ * interviews generated before Phase C cannot start a session (409).
+ */
+export async function startSession(opts: {
+  interviewId: string;
+  candidateId: string;
+}): Promise<SessionState> {
+  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  const questions = await loadQuestions(opts.interviewId);
+  const preGenerated = questions.filter((q) => q.source === "pre_generated");
+  const ready =
+    preGenerated.length === 7 &&
+    preGenerated.every((q) => q.competency_id && q.framework_version);
+  if (!ready) {
+    throw new ApiError(
+      409,
+      "This interview was not pre-generated under the Phase C flow (exactly 7 questions with competency specs) — start a new interview from the completed assessment",
+    );
+  }
+  const existing = await loadActiveSession(opts.interviewId);
+  if (existing) {
+    const current = existing.current_question_id
+      ? (questions.find((q) => q.id === existing.current_question_id) ?? null)
+      : null;
+    return buildState(existing, current, questions);
+  }
+  const latest = await loadLatestSession(opts.interviewId);
+  if (latest && (latest.status === "completed" || latest.status === "expired")) {
+    throw new ApiError(409, `This interview session is already ${latest.status}`);
+  }
+  const inserted = await pool.query(
+    `INSERT INTO interview_sessions
+       (interview_id, candidate_id, status, questions_total)
+     VALUES ($1, $2, 'intro', 7) RETURNING *`,
+    [opts.interviewId, opts.candidateId],
+  );
+  return buildState(inserted.rows[0] as InterviewSessionRow, null, questions);
+}
+
+/** Readiness gate: the candidate confirms they understand the rules.
+ *  Moves the session intro → ready. The clock starts only when the first
+ *  question is served (GET /session), after this acknowledgement. */
+export async function confirmReadiness(opts: {
+  interviewId: string;
+  candidateId: string;
+  acknowledged: boolean;
+}): Promise<SessionState> {
+  if (!opts.acknowledged) {
+    throw new ApiError(400, "Readiness must be acknowledged before the interview can begin");
+  }
+  await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  const session = await loadActiveSession(opts.interviewId);
+  if (!session) throw new ApiError(404, "No interview session — start the session first");
+  if (session.status !== "intro") {
+    throw new ApiError(409, `Readiness can only be confirmed from the intro step (session is ${session.status})`);
+  }
+  const updated = await pool.query(
+    `UPDATE interview_sessions SET status = 'ready', readiness_ack_at = now(), updated_at = now()
+      WHERE id = $1 RETURNING *`,
+    [session.id],
+  );
+  const questions = await loadQuestions(opts.interviewId);
+  return buildState(updated.rows[0] as InterviewSessionRow, null, questions);
+}
+
+async function expireSessionIfNeeded(
+  interview: InterviewRow,
+  session: InterviewSessionRow,
+): Promise<InterviewSessionRow | null> {
+  if (session.status !== "in_progress" || !session.expires_at) return null;
+  if (Date.now() <= Date.parse(session.expires_at)) return null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const fresh = await client.query(
+      `SELECT * FROM interview_sessions WHERE id = $1 FOR UPDATE`,
+      [session.id],
+    );
+    const row = fresh.rows[0] as InterviewSessionRow;
+    if (row.status !== "in_progress") {
+      await client.query("COMMIT");
+      return row;
+    }
+    await finalizeSession(client, interview, row, "expired");
+    await client.query("COMMIT");
+    const done = await pool.query(`SELECT * FROM interview_sessions WHERE id = $1`, [session.id]);
+    return done.rows[0] as InterviewSessionRow;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Session state — returns ONLY the current question, never the full list.
+ * Side effects are deliberate and documented: when the session is "ready"
+ * (readiness acknowledged), this call begins the interview — status
+ * in_progress, clock starts, Q1 is served with its deadline. After that
+ * the call is read-only, except for two server-enforced transitions:
+ * a per-question deadline that passed advances to the next question, and
+ * a passed session expiry finalises the session (status "expired").
+ */
+export async function getSessionState(opts: {
+  interviewId: string;
+  candidateId: string;
+}): Promise<SessionState> {
+  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  const session = await loadActiveSession(opts.interviewId);
+  if (!session) {
+    const latest = await loadLatestSession(opts.interviewId);
+    if (latest) {
+      const questions = await loadQuestions(opts.interviewId);
+      return buildState(latest, null, questions);
+    }
+    throw new ApiError(404, "No interview session — start the session first");
+  }
+  const questions = await loadQuestions(opts.interviewId);
+
+  if (session.status === "ready") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const first = await findNextUnanswered(opts.interviewId, questions, client);
+      const now = new Date();
+      const updated = await client.query(
+        `UPDATE interview_sessions
+            SET status = 'in_progress', started_at = $1, expires_at = $2, updated_at = now()
+          WHERE id = $3 RETURNING *`,
+        [
+          now.toISOString(),
+          new Date(now.getTime() + sessionTotalSeconds() * 1000).toISOString(),
+          session.id,
+        ],
+      );
+      const row = updated.rows[0] as InterviewSessionRow;
+      await setCurrentQuestion(client, session.id, first);
+      await client.query("COMMIT");
+      const fresh = await pool.query(`SELECT * FROM interview_sessions WHERE id = $1`, [session.id]);
+      return buildState(fresh.rows[0] as InterviewSessionRow, first, questions);
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  if (session.status === "in_progress") {
+    const expired = await expireSessionIfNeeded(interview, session);
+    if (expired) return buildState(expired, null, questions);
+    // Per-question deadline passed: advance (the question stays
+    // unanswered) or auto-finish when it was the last one.
+    if (
+      session.current_question_id &&
+      session.current_question_deadline_at &&
+      Date.now() > Date.parse(session.current_question_deadline_at)
+    ) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const expiredQ = questions.find((q) => q.id === session.current_question_id);
+        const next = await findNextUnansweredAfter(
+          opts.interviewId,
+          questions,
+          expiredQ?.question_order ?? -1,
+          client,
+        );
+        if (!next) {
+          const fresh = await client.query(
+            `SELECT * FROM interview_sessions WHERE id = $1 FOR UPDATE`,
+            [session.id],
+          );
+          await finalizeSession(client, interview, fresh.rows[0] as InterviewSessionRow, "completed");
+          await client.query("COMMIT");
+          const done = await pool.query(`SELECT * FROM interview_sessions WHERE id = $1`, [session.id]);
+          return buildState(done.rows[0] as InterviewSessionRow, null, questions);
+        }
+        await setCurrentQuestion(client, session.id, next);
+        await client.query("COMMIT");
+        const fresh = await pool.query(`SELECT * FROM interview_sessions WHERE id = $1`, [session.id]);
+        return buildState(fresh.rows[0] as InterviewSessionRow, next, questions);
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+    const current = session.current_question_id
+      ? (questions.find((q) => q.id === session.current_question_id) ?? null)
+      : await findNextUnanswered(opts.interviewId, questions);
+    return buildState(session, current, questions);
+  }
+
+  // not_started / intro: no question is served yet.
+  return buildState(session, null, questions);
+}
+
+// ── Answer flow ──────────────────────────────────────────────────────────
+
+export interface SessionAnswerResult {
+  /** Null when nothing was stored (short-answer warning). */
+  evaluation: SessionAnswerEvaluation | null;
+  score: number | null;
+  outcome: AnswerOutcome;
+  shortAnswerWarning: boolean;
+  requiresConfirmation?: boolean;
+  wordCount?: number;
+  minWords?: number;
+  followUp: { id: string; question: string; competencyId: string | null } | null;
+  next: { questionId: string; questionNumber: number } | null;
+  allAnswered: boolean;
+}
+
+function deterministicFollowUpText(
+  competencyName: string | null,
+): string {
+  return (
+    `You touched on ${competencyName ?? "this area"} briefly. Go deeper: describe one specific ` +
+    `moment in your own work where ${((competencyName ?? "this area").toLowerCase())} mattered, ` +
+    `and explain what you would do differently with more time.`
+  );
+}
+
+const FollowUpSchema = (u: unknown): { question: string } => {
+  const o = u as Record<string, unknown>;
+  if (typeof o.question !== "string" || o.question.trim().length < 10) {
+    throw new Error("Invalid follow-up shape");
+  }
+  return { question: (o.question as string).trim() };
+};
+
+/** Generate exactly ONE competency-related follow-up for a Partial answer.
+ *  The text must never reveal the expected answer (checked; on any
+ *  violation the deterministic template is used). */
+async function generateFollowUpText(opts: {
+  question: string;
+  answer: string;
+  expectedPoints: string[];
+  missedPoints: string[];
+  competencyName: string | null;
+}): Promise<{ text: string; provider: "live" | "mock" }> {
+  if (llmConfigured()) {
+    try {
+      const refined = await chatJson(
+        {
+          system:
+            "You are a senior technical interviewer. Write exactly ONE short follow-up question that digs into the part of the topic the candidate's answer missed. NEVER reveal the expected answer, a model answer, or any expected point in the question text. Return strict JSON {question}.",
+          user: JSON.stringify({
+            question: opts.question,
+            answer: opts.answer,
+            missedPoints: opts.missedPoints,
+            competency: opts.competencyName,
+          }),
+          jsonMode: true,
+        },
+        FollowUpSchema,
+      );
+      if (!containsExpectedAnswer(refined.question, opts.expectedPoints)) {
+        return { text: refined.question, provider: "live" };
+      }
+      // LLM leaked expected-answer text — fall through to the safe template.
+    } catch {
+      // LLM failure — deterministic template stands, labelled mock.
+    }
+  }
+  return { text: deterministicFollowUpText(opts.competencyName), provider: "mock" };
+}
+
+/**
+ * Submit an answer for the CURRENT question only. Empty → 400. Short
+ * (below the word threshold) → warning flag; the client must resubmit
+ * with confirmShort to store it (never auto-rejected). Duplicate → 409.
+ * Late (past the server-side per-question deadline) → 410.
+ */
+export async function submitSessionAnswer(opts: {
+  interviewId: string;
+  candidateId: string;
+  questionId: string;
+  answer: string;
+  confirmShort?: boolean;
+}): Promise<SessionAnswerResult> {
+  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  let session = await loadActiveSession(opts.interviewId);
+  if (!session) throw new ApiError(404, "No interview session — start the session first");
+  if (session.status !== "in_progress") {
+    throw new ApiError(409, `Cannot answer while the session is ${session.status}`);
+  }
+  const expired = await expireSessionIfNeeded(interview, session);
+  if (expired) {
+    throw new ApiError(410, "The interview session has expired");
+  }
+  const questions = await loadQuestions(opts.interviewId);
+  const question = questions.find((q) => q.id === opts.questionId);
+  if (!question) throw new ApiError(404, "Question not found");
+  if (session.current_question_id !== opts.questionId) {
+    throw new ApiError(409, "This is not the current question — answer the question shown");
+  }
+  const answer = opts.answer.trim();
+  if (answer.length === 0) throw new ApiError(400, "Answer cannot be empty");
+  // Server-side per-question deadline, checked BEFORE the short-answer
+  // warning: a late submit is rejected, never silently accepted.
+  if (
+    session.current_question_deadline_at &&
+    Date.now() > Date.parse(session.current_question_deadline_at)
+  ) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const next = await findNextUnansweredAfter(
+        opts.interviewId,
+        questions,
+        question.question_order,
+        client,
+      );
+      if (next) await setCurrentQuestion(client, session.id, next);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    throw new ApiError(410, "Time for this question has expired");
+  }
+  const words = wordCount(answer);
+  if (words < shortAnswerWords() && !opts.confirmShort) {
+    return {
+      evaluation: null,
+      score: null,
+      outcome: "pending",
+      shortAnswerWarning: true,
+      requiresConfirmation: true,
+      wordCount: words,
+      minWords: shortAnswerWords(),
+      followUp: null,
+      next: null,
+      allAnswered: false,
+    };
+  }
+  const isFollowUp = question.is_follow_up;
+  if (isFollowUp) {
+    const existing = await pool.query(
+      `SELECT answer FROM interview_followups WHERE question_id = $1`,
+      [opts.questionId],
+    );
+    if (existing.rows.length && existing.rows[0].answer) {
+      throw new ApiError(409, "This follow-up has already been answered — answers are locked");
+    }
+  } else {
+    const existing = await pool.query(
+      `SELECT 1 FROM interview_answers WHERE question_id = $1`,
+      [opts.questionId],
+    );
+    if (existing.rows.length) {
+      throw new ApiError(409, "This question has already been answered — answers are locked");
+    }
+  }
+
+  const expectedPoints = Array.isArray(question.expected_points)
+    ? (question.expected_points as string[])
+    : [];
+  const contextTerms = [
+    ...((question.context?.changedFiles as string[] | undefined) ?? []).map((f) =>
+      f.split("/").pop() ?? f,
+    ),
+    ...((question.context?.technologies as string[] | undefined) ?? []),
+  ];
+  const evaluation = await scoreSessionAnswer({
+    question: question.question,
+    answer,
+    expectedPoints,
+    contextTerms,
+  });
+  const score = evaluation.status === "scored" ? weightedScore(evaluation.dimensions) : null;
+  const outcome = outcomeForScore(score);
+  const shownAt = session.current_question_shown_at
+    ? Date.parse(session.current_question_shown_at)
+    : Date.now();
+  const timeSpentSeconds = Math.max(0, Math.round((Date.now() - shownAt) / 1000));
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (isFollowUp) {
+      await client.query(
+        `UPDATE interview_followups
+            SET answer = $1, evaluation = $2, score = $3, answered_at = now()
+          WHERE question_id = $4`,
+        [answer, JSON.stringify(evaluation), score, opts.questionId],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO interview_answers
+           (question_id, answer, evaluation, score, answered_at, locked_at,
+            time_spent_seconds, question_shown_at, deadline_at,
+            short_warning_acknowledged, evaluation_provider, evaluation_model)
+         VALUES ($1, $2, $3, $4, now(), now(), $5, $6, $7, $8, $9, $10)`,
+        [
+          opts.questionId,
+          answer,
+          JSON.stringify(evaluation),
+          score,
+          timeSpentSeconds,
+          session.current_question_shown_at,
+          session.current_question_deadline_at,
+          words < shortAnswerWords(),
+          evaluation.provider,
+          evaluation.model,
+        ],
+      );
+    }
+
+    // Follow-up: Partial answers earn exactly ONE competency-related
+    // follow-up per interview (DB-enforced cap). Complete / Missed /
+    // pending-evaluation answers move straight to the next question.
+    let followUp: SessionAnswerResult["followUp"] = null;
+    if (outcome === "partial" && !isFollowUp && session.follow_ups_used === 0) {
+      const existingFu = await client.query(
+        `SELECT 1 FROM interview_followups WHERE interview_id = $1`,
+        [opts.interviewId],
+      );
+      if (existingFu.rows.length === 0) {
+        const answerLower = answer.toLowerCase();
+        const missedPoints = expectedPoints.filter((p) => !pointCovered(p, answerLower));
+        const framework = getFramework(FRAMEWORK_VERSION);
+        const roleId = (question.context?.roleId as string | undefined) ?? "unknown";
+        const role = framework.roles.find((r) => r.roleId === roleId);
+        const competencyName =
+          role?.competencies.find((c) => c.id === question.competency_id)?.name ?? null;
+        const { text } = await generateFollowUpText({
+          question: question.question,
+          answer,
+          expectedPoints,
+          missedPoints,
+          competencyName,
+        });
+        // Insert directly after the current question; later questions shift.
+        await client.query(
+          `UPDATE interview_questions SET question_order = question_order + 1
+            WHERE interview_id = $1 AND question_order > $2`,
+          [opts.interviewId, question.question_order],
+        );
+        const inserted = await client.query(
+          `INSERT INTO interview_questions
+             (interview_id, category, question, question_order, competency_id,
+              difficulty, expected_points, scoring_rubric, max_time_seconds,
+              context, framework_version, source, is_follow_up, follow_up_of_question_id)
+           VALUES ($1, 'follow_up', $2, $3, $4, $5, $6, $7, $8, $9, $10, 'follow_up', true, $11)
+           RETURNING *`,
+          [
+            opts.interviewId,
+            text,
+            question.question_order + 1,
+            question.competency_id,
+            question.difficulty,
+            JSON.stringify(missedPoints),
+            JSON.stringify(question.scoring_rubric),
+            question.max_time_seconds,
+            JSON.stringify(question.context),
+            question.framework_version,
+            question.id,
+          ],
+        );
+        const fuQuestion = inserted.rows[0] as InterviewQuestionRow;
+        await client.query(
+          `INSERT INTO interview_followups
+             (interview_id, session_id, original_question_id, question_id)
+           VALUES ($1, $2, $3, $4)`,
+          [opts.interviewId, session.id, question.id, fuQuestion.id],
+        );
+        await client.query(
+          `UPDATE interview_sessions SET follow_ups_used = 1, updated_at = now() WHERE id = $1`,
+          [session.id],
+        );
+        followUp = {
+          id: fuQuestion.id,
+          question: fuQuestion.question,
+          competencyId: fuQuestion.competency_id,
+        };
+      }
+    }
+
+    const freshQuestions = await loadQuestions(opts.interviewId, client);
+    const next = await findNextUnanswered(opts.interviewId, freshQuestions, client);
+    await setCurrentQuestion(client, session.id, next);
+    await client.query("COMMIT");
+    session = (await pool.query(`SELECT * FROM interview_sessions WHERE id = $1`, [session.id]))
+      .rows[0] as InterviewSessionRow;
+    const nextNumber = next ? freshQuestions.findIndex((q) => q.id === next.id) + 1 : 0;
+    return {
+      evaluation,
+      score,
+      outcome,
+      shortAnswerWarning: false,
+      followUp,
+      next: next ? { questionId: next.id, questionNumber: nextNumber } : null,
+      allAnswered: next === null,
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ── Explain Again ────────────────────────────────────────────────────────
+
+const RephraseSchema = (u: unknown): { question: string } => {
+  const o = u as Record<string, unknown>;
+  if (typeof o.question !== "string" || o.question.trim().length < 10) {
+    throw new Error("Invalid rephrase shape");
+  }
+  return { question: (o.question as string).trim() };
+};
+
+/**
+ * Rephrase/clarify the CURRENT question without revealing the expected
+ * answer or a model answer. The rephrased text is checked against the
+ * expected points; any leak falls back to a safe deterministic rephrase.
+ * Budget: max 1 per question, max 2 per session (env-tunable).
+ */
+export async function explainAgain(opts: {
+  interviewId: string;
+  candidateId: string;
+}): Promise<{
+  rephrasedQuestion: string;
+  remainingForQuestion: number;
+  remainingForSession: number;
+  provider: "live" | "mock";
+}> {
+  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  const session = await loadActiveSession(opts.interviewId);
+  if (!session) throw new ApiError(404, "No interview session — start the session first");
+  if (session.status !== "in_progress") {
+    throw new ApiError(409, `Cannot use Explain Again while the session is ${session.status}`);
+  }
+  const expired = await expireSessionIfNeeded(interview, session);
+  if (expired) throw new ApiError(410, "The interview session has expired");
+  const questions = await loadQuestions(opts.interviewId);
+  const question = questions.find((q) => q.id === session.current_question_id);
+  if (!question) throw new ApiError(409, "There is no current question to explain");
+  const byQuestion = (session.explain_again_by_question ?? {}) as Record<string, number>;
+  const usedForQuestion = byQuestion[question.id] ?? 0;
+  if (usedForQuestion >= explainAgainPerQuestion()) {
+    throw new ApiError(409, "Explain Again has already been used for this question");
+  }
+  if (session.explain_again_count >= explainAgainPerSession()) {
+    throw new ApiError(409, "Explain Again budget for this session is used up");
+  }
+  const expectedPoints = Array.isArray(question.expected_points)
+    ? (question.expected_points as string[])
+    : [];
+  let rephrased: string | null = null;
+  let provider: "live" | "mock" = "mock";
+  if (llmConfigured()) {
+    try {
+      const refined = await chatJson(
+        {
+          system:
+            "You are a helpful interviewer. Rephrase the given interview question in simpler, clearer words so the candidate understands what is being asked. NEVER reveal the expected answer, a model answer, or any expected point. Return strict JSON {question}.",
+          user: JSON.stringify({
+            question: question.question,
+            expectedPoints,
+          }),
+          jsonMode: true,
+        },
+        RephraseSchema,
+      );
+      if (!containsExpectedAnswer(refined.question, expectedPoints)) {
+        rephrased = refined.question;
+        provider = "live";
+      }
+    } catch {
+      // LLM failure — deterministic rephrase stands, labelled mock.
+    }
+  }
+  if (!rephrased) {
+    rephrased =
+      `Here is the same question in different words: ${question.question} ` +
+      `Take your time — explain your reasoning step by step, and ground it in what you actually built.`;
+  }
+  const nextByQuestion = { ...byQuestion, [question.id]: usedForQuestion + 1 };
+  await pool.query(
+    `UPDATE interview_sessions
+        SET explain_again_count = explain_again_count + 1,
+            explain_again_by_question = $1, updated_at = now()
+      WHERE id = $2`,
+    [JSON.stringify(nextByQuestion), session.id],
+  );
+  return {
+    rephrasedQuestion: rephrased,
+    remainingForQuestion: explainAgainPerQuestion() - (usedForQuestion + 1),
+    remainingForSession: explainAgainPerSession() - (session.explain_again_count + 1),
+    provider,
+  };
+}
+
+// ── Completion ───────────────────────────────────────────────────────────
+
+/**
+ * Explicit finish (NOT a GET side effect). Calculates the interview score,
+ * saves the immutable report, and marks the session completed — all in
+ * one transaction. Idempotent: finishing an already-completed/expired
+ * session returns the stored report.
+ */
+export async function finishSession(opts: {
+  interviewId: string;
+  candidateId: string;
+}): Promise<SessionReport> {
+  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
+  const session = await loadLatestSession(opts.interviewId);
+  if (!session) throw new ApiError(404, "No interview session — start the session first");
+  if (session.status === "completed" || session.status === "expired") {
+    const stored = await pool.query(
+      `SELECT report FROM interview_reports WHERE interview_id = $1`,
+      [opts.interviewId],
+    );
+    if (stored.rows.length) return stored.rows[0].report as SessionReport;
+    throw new ApiError(409, `This interview session is already ${session.status}`);
+  }
+  if (session.status !== "in_progress") {
+    throw new ApiError(409, `Cannot finish while the session is ${session.status}`);
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const fresh = await client.query(
+      `SELECT * FROM interview_sessions WHERE id = $1 FOR UPDATE`,
+      [session.id],
+    );
+    const row = fresh.rows[0] as InterviewSessionRow;
+    if (row.status !== "in_progress") {
+      await client.query("ROLLBACK");
+      return finishSession(opts);
+    }
+    const report = await finalizeSession(client, interview, row, "completed");
+    await client.query("COMMIT");
+    try {
+      await notifyCandidate(opts.candidateId, {
+        type: "interview",
+        title: "AI interview complete",
+        body:
+          report.finalScore === null
+            ? "Your AI interview is complete and the report is ready to view."
+            : `Your AI interview is complete — final score ${report.finalScore}. The full report is ready to view.`,
+        link: "/assessment",
+      });
+    } catch {
+      // A notification failure must not fail the finish itself.
+    }
+    return report;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ── Recruiter access ─────────────────────────────────────────────────────
+
+/** Company-isolation gate: a recruiter may view an interview report only
+ *  for a candidate who applied to one of their jobs. Admins bypass. */
+export async function recruiterMayViewInterview(opts: {
+  interviewId: string;
+  recruiterUserId: string;
+  isAdmin: boolean;
+}): Promise<boolean> {
+  if (opts.isAdmin) return true;
+  const interview = await pool.query(
+    `SELECT candidate_id FROM interviews WHERE id = $1`,
+    [opts.interviewId],
+  );
+  if (!interview.rows.length) return false;
+  const allowed = await pool.query(
+    `SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
+      JOIN companies c ON c.id = j.company_id
+     WHERE a.candidate_id = $1 AND c.created_by = $2 LIMIT 1`,
+    [interview.rows[0].candidate_id, opts.recruiterUserId],
+  );
+  return allowed.rows.length > 0;
+}
+
+/** Recruiter report read (candidate + authorized recruiters only). */
+export async function getInterviewReportForRecruiter(opts: {
+  interviewId: string;
+  recruiterUserId: string;
+  isAdmin: boolean;
+}): Promise<SessionReport | null> {
+  const allowed = await recruiterMayViewInterview(opts);
+  if (!allowed) {
+    throw new ApiError(403, "You can only view reports for candidates who applied to your jobs");
+  }
+  const stored = await pool.query(
+    `SELECT report FROM interview_reports WHERE interview_id = $1`,
+    [opts.interviewId],
+  );
+  if (stored.rows.length) return stored.rows[0].report as SessionReport;
+  const legacy = await pool.query(
+    `SELECT report FROM interviews WHERE id = $1`,
+    [opts.interviewId],
+  );
+  if (!legacy.rows.length) throw new ApiError(404, "Interview not found");
+  return (legacy.rows[0].report as SessionReport | null) ?? null;
+}
+

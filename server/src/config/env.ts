@@ -41,6 +41,17 @@ export const env = {
   aiMock: (process.env.AI_MOCK ?? "false").toLowerCase() === "true",
   aiRateLimitPerMin: Number(process.env.AI_RATE_LIMIT_PER_MIN ?? 30),
   aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 30000),
+  // Real AI technical interview (Phase C) — server-authoritative timers.
+  // Per-question budget (seconds) and whole-session budget (seconds);
+  // a late answer is rejected server-side, never silently accepted.
+  interviewPerQuestionSeconds: Number(process.env.INTERVIEW_PER_QUESTION_SECONDS ?? 300),
+  interviewSessionTotalSeconds: Number(process.env.INTERVIEW_SESSION_TOTAL_SECONDS ?? 2400),
+  // Answers shorter than this many words return a short-answer warning
+  // the candidate must explicitly confirm (they are never auto-rejected).
+  interviewShortAnswerWords: Number(process.env.INTERVIEW_SHORT_ANSWER_WORDS ?? 20),
+  // Explain Again budget: max rephrases per question / per session.
+  interviewExplainAgainPerQuestion: Number(process.env.INTERVIEW_EXPLAIN_AGAIN_PER_QUESTION ?? 1),
+  interviewExplainAgainPerSession: Number(process.env.INTERVIEW_EXPLAIN_AGAIN_PER_SESSION ?? 2),
   // Code-execution sandbox: "unshare" (Linux user+net+mount+pid namespaces)
   // or "disabled" (fail closed — code is never run unsandboxed).
   executionSandbox: process.env.EXECUTION_SANDBOX ?? "unshare",

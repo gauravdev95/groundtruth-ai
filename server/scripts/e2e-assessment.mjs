@@ -282,21 +282,37 @@ async function main() {
   const evalGet = await call("GET", `/api/assessments/${asmId}/evaluation`, studentToken);
   step("evaluation readable", evalGet.status === 200 && evalGet.json?.overallScore === evalRes.json?.overallScore, `HTTP ${evalGet.status}`);
 
-  // ── 10. Interview ──────────────────────────────────────────────────────
+  // ── 10. Interview (Phase C session flow) ─────────────────────────────
   const iv = await call("POST", `/api/assessments/${asmId}/interview/generate`, studentToken, {});
   step("interview generated from evaluation", (iv.status === 200 || iv.status === 201) && iv.json?.interview?.id, `HTTP ${iv.status}`);
+  step("exactly 7 pre-generated questions, labelled mock", iv.json?.questions?.length === 7 && iv.json?.generationProvider === "mock", `questions=${iv.json?.questions?.length} provider=${iv.json?.generationProvider}`);
   const ivId = iv.json?.interview?.id;
-  const qs = await call("GET", `/api/assessments/interviews/${ivId}`, studentToken);
-  step("interview questions listed", qs.status === 200 && Array.isArray(qs.json?.questions) && qs.json.questions.length >= 3, `questions=${qs.json?.questions?.length}`);
-  const q1 = qs.json.questions[0];
-  if (!q1) throw new Error("no interview questions returned");
-  const ans = await call("POST", `/api/assessments/interviews/${ivId}/answer`, studentToken, {
+  const sessStart = await call("POST", `/api/assessments/interviews/${ivId}/session/start`, studentToken, {});
+  step("interview session starts (intro)", sessStart.status === 201 && sessStart.json?.session?.status === "intro", `HTTP ${sessStart.status}`);
+  const ready = await call("POST", `/api/assessments/interviews/${ivId}/session/readiness`, studentToken, { acknowledged: true });
+  step("readiness acknowledged", ready.status === 200 && ready.json?.session?.status === "ready", `HTTP ${ready.status}`);
+  const sess = await call("GET", `/api/assessments/interviews/${ivId}/session`, studentToken);
+  step("session serves only the current question", sess.status === 200 && sess.json?.currentQuestion?.questionNumber === 1 && !JSON.stringify(sess.json).includes("expected_points"), `HTTP ${sess.status}`);
+  const q1 = sess.json?.currentQuestion;
+  if (!q1) throw new Error("no current interview question returned");
+  const ans = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, {
     questionId: q1.id,
     answer: "The bug was that the sliding window never pruned old timestamps, so once the limit was hit the key stayed blocked forever. I fixed it by pruning entries older than now minus window_seconds before counting, and I added a separate per-user limiter allow_user so one user cannot exhaust another user's quota.",
   });
-  step("interview answer evaluated", ans.status === 200 && typeof ans.json?.score === "number", `score=${ans.json?.score}`);
+  step("interview answer evaluated (5 dimensions, mock-labelled)", ans.status === 200 && typeof ans.json?.score === "number" && ans.json?.evaluation?.provider === "mock", `score=${ans.json?.score}`);
+  const dup = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, {
+    questionId: q1.id,
+    answer: "A different answer.",
+    confirmShort: true,
+  });
+  step("duplicate answer rejected (409, locked)", dup.status === 409, `HTTP ${dup.status}`);
+  // Report is NOT available before finish (read-only GET — C14 fix).
+  const early = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
+  step("report 404 before finish (GET never finalises)", early.status === 404, `HTTP ${early.status}`);
+  const fin = await call("POST", `/api/assessments/interviews/${ivId}/session/finish`, studentToken, {});
+  step("explicit finish saves the report", fin.status === 200 && typeof fin.json?.finalScore === "number" && fin.json?.perQuestion?.length === 7, `final=${fin.json?.finalScore}`);
   const report = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
-  step("interview report (transcript + score)", report.status === 200 && typeof report.json?.finalScore === "number", `final=${report.json?.finalScore}`);
+  step("interview report readable after finish", report.status === 200 && typeof report.json?.finalScore === "number", `final=${report.json?.finalScore}`);
 
   // ── 11. Verified profile + monitoring ──────────────────────────────────
   const verified = await call("GET", "/api/assessments/profile/verified", studentToken);

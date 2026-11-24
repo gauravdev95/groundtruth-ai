@@ -32,11 +32,18 @@ import { evaluateAssessment, getEvaluation } from "../services/evaluation";
 import {
   generateInterview,
   answerQuestion,
-  buildInterviewReport,
   getInterviewReport,
-  listInterviewQuestions,
   loadInterviewForCandidate,
 } from "../services/interview";
+import {
+  startSession,
+  confirmReadiness,
+  getSessionState,
+  submitSessionAnswer,
+  explainAgain,
+  finishSession,
+  getInterviewReportForRecruiter,
+} from "../services/interviewSession";
 import { buildVerifiedProfile, getCandidateEvidenceForRecruiter } from "../services/verified";
 import {
   recordEvent,
@@ -692,32 +699,140 @@ async function listFilesForReport(assessmentId: string): Promise<{
   };
 }
 
-// ── Interview ──────────────────────────────────────────────────────────────
+// ── Interview (Phase C session flow) ───────────────────────────────────────
+// Pre-generation: POST /:id/interview/generate creates the interview with
+// exactly 7 frozen questions (competency spec persisted). Session:
+// start → readiness → GET /session (begins the clock, serves Q1) → answer
+// one question at a time → finish (explicit; GET /report never finalises).
 router.post(
   "/:id/interview/generate",
   llmRateLimit,
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
+    const parsed = z
+      .object({ roleId: z.string().min(1).max(100).optional() })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
+    }
     const id = await candidateId(req);
-    const { interview, questions } = await generateInterview({
+    const result = await generateInterview({
       assessmentId: req.params.id,
       candidateId: id,
+      roleId: parsed.data.roleId,
     });
-    res.status(201).json({ interview, questions });
+    res.status(201).json(result);
   }),
 );
 
+// Session view: interview + session state + ONLY the current question.
+// Never returns the full question list (future questions stay hidden).
 router.get(
   "/interviews/:interviewId",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
     const id = await candidateId(req);
     const interview = await loadInterviewForCandidate(req.params.interviewId, id);
-    const questions = await listInterviewQuestions(req.params.interviewId, id);
-    res.json({ interview, questions });
+    const session = await getSessionState({ interviewId: req.params.interviewId, candidateId: id });
+    res.json({ interview, session });
   }),
 );
 
+router.post(
+  "/interviews/:interviewId/session/start",
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const id = await candidateId(req);
+    res.status(201).json(
+      await startSession({ interviewId: req.params.interviewId, candidateId: id }),
+    );
+  }),
+);
+
+router.post(
+  "/interviews/:interviewId/session/readiness",
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const parsed = z.object({ acknowledged: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
+    }
+    const id = await candidateId(req);
+    res.json(
+      await confirmReadiness({
+        interviewId: req.params.interviewId,
+        candidateId: id,
+        acknowledged: parsed.data.acknowledged,
+      }),
+    );
+  }),
+);
+
+router.get(
+  "/interviews/:interviewId/session",
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const id = await candidateId(req);
+    res.json(
+      await getSessionState({ interviewId: req.params.interviewId, candidateId: id }),
+    );
+  }),
+);
+
+router.post(
+  "/interviews/:interviewId/session/answer",
+  llmRateLimit,
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const parsed = z
+      .object({
+        questionId: z.string().uuid(),
+        answer: z.string().max(20000),
+        confirmShort: z.boolean().optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
+    }
+    const id = await candidateId(req);
+    res.json(
+      await submitSessionAnswer({
+        interviewId: req.params.interviewId,
+        candidateId: id,
+        questionId: parsed.data.questionId,
+        answer: parsed.data.answer,
+        confirmShort: parsed.data.confirmShort,
+      }),
+    );
+  }),
+);
+
+router.post(
+  "/interviews/:interviewId/session/explain-again",
+  llmRateLimit,
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const id = await candidateId(req);
+    res.json(
+      await explainAgain({ interviewId: req.params.interviewId, candidateId: id }),
+    );
+  }),
+);
+
+router.post(
+  "/interviews/:interviewId/session/finish",
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const id = await candidateId(req);
+    res.json(
+      await finishSession({ interviewId: req.params.interviewId, candidateId: id }),
+    );
+  }),
+);
+
+// Legacy single-answer endpoint (pre-session flow). Insert-once, no
+// follow-ups; kept for the transition to the session flow (Phase E
+// rewrites the client onto /session/*).
 router.post(
   "/interviews/:interviewId/answer",
   llmRateLimit,
@@ -741,17 +856,36 @@ router.post(
   }),
 );
 
+// READ-ONLY report: viewing never finalises the interview (Phase C fix
+// for C14). Candidate (owner) or an authorized recruiter/admin (a
+// candidate who applied to one of their jobs). 404 until finished.
 router.get(
   "/interviews/:interviewId/report",
-  requireRole("candidate"),
+  requireRole("candidate", "recruiter", "admin"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const id = await candidateId(req);
-    const existing = await getInterviewReport(req.params.interviewId, id);
-    if (existing) {
-      res.json(existing);
+    if (!req.user) throw new ApiError(401, "Unauthorized");
+    if (req.user.role === "candidate") {
+      const id = await candidateId(req);
+      const existing = await getInterviewReport(req.params.interviewId, id);
+      if (existing) {
+        res.json(existing);
+        return;
+      }
+      res.status(404).json({
+        error: "No interview report yet — finish the interview first.",
+      });
       return;
     }
-    res.json(await buildInterviewReport(req.params.interviewId, id));
+    const report = await getInterviewReportForRecruiter({
+      interviewId: req.params.interviewId,
+      recruiterUserId: req.user.sub,
+      isAdmin: req.user.role === "admin",
+    });
+    if (report) {
+      res.json(report);
+      return;
+    }
+    res.status(404).json({ error: "No interview report yet for this interview." });
   }),
 );
 

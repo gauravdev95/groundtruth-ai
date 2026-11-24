@@ -89,10 +89,33 @@ demo project, project select/analyze (+ GitHub URL), assessment CRUD,
 challenge generate, consent, start, files, events, monitoring,
 execution session/status/run/test (local `unshare` sandbox — Judge0 is
 NOT configured), submit, evaluate (weights 30/20/20/15/15), evaluation,
-monitoring report, interview generate/answer/report (interview code
-exists but the AI Interview + report feature is DISPUTED — excluded by
-Gaurav's 17 Nov 2026 decision; do not present as approved), verified
-skills. GitHub-based assessment returns 409 (no GitHub OAuth yet).
+monitoring report, verified skills.
+
+Interview (Phase C, real AI technical interview — the 17 Nov 2026
+exclusion of the AI Interview + report feature was REVOKED by Gaurav's
+explicit 24 Nov 2026 directive for a real interview; the feature is
+approved under that directive only, local-only, no push/deploy):
+`POST /:id/interview/generate` pre-generates exactly 7 frozen questions
+(competency spec persisted; optional `{roleId}`, mock-labelled when no
+live AI) → `POST /interviews/:id/session/start` (intro) →
+`POST /interviews/:id/session/readiness` `{acknowledged: true}` →
+`GET /interviews/:id/session` (begins the clock, serves ONLY the
+current question) → `POST /interviews/:id/session/answer`
+`{questionId, answer, confirmShort?}` (empty 400, short → warning flag,
+duplicate 409, late 410) → `POST /interviews/:id/session/explain-again`
+(max 1/question, 2/session; never reveals the expected answer) →
+`POST /interviews/:id/session/finish` (explicit; saves the immutable
+`interview_reports` row). `GET /interviews/:id/report` is READ-ONLY
+(404 until finished; viewing never finalises — C14 fix) and is open to
+the candidate (owner) plus authorized recruiters/admins (application
+ownership gate). Scoring is 5 dimensions — technical correctness 30,
+depth of understanding 25, relevance 15, project/code evidence 15,
+communication & clarity 15 — via `llm.ts`; mock/deterministic labelled,
+live-AI failure keeps the answer with evaluation pending and no score.
+At most ONE follow-up per interview (Partial answers only, stored in
+`interview_followups`). Legacy `POST /interviews/:id/answer` is
+insert-once (409 on re-submit) and creates no follow-ups. GitHub-based
+assessment returns 409 (no GitHub OAuth yet).
 
 ## Messages / Notifications / Contact
 

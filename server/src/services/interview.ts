@@ -1,10 +1,15 @@
 import { pool } from "../config/db";
+import { env } from "../config/env";
 import { ApiError } from "../middleware/errorHandler";
 import { chatJson, llmConfigured } from "./llm";
 import { loadAssessmentById } from "./assessments";
 import { getEvaluation } from "./evaluation";
 import { listEvents } from "./monitoring";
-import { notifyCandidate } from "./notifications";
+import {
+  FRAMEWORK_VERSION,
+  type RoleFramework,
+} from "../config/competencyFramework";
+import { getFramework } from "./competencyScoringService";
 
 // ── Personalised AI technical interview ────────────────────────────────────
 // Generated AFTER the coding assessment is evaluated, from the candidate's
@@ -35,6 +40,18 @@ export interface InterviewQuestionRow {
   question: string;
   question_order: number;
   created_at: string;
+  // Phase C pre-generation spec — every question is persisted with its
+  // full spec BEFORE the session starts; nothing is generated live.
+  competency_id: string | null;
+  difficulty: string | null;
+  expected_points: string[];
+  scoring_rubric: Record<string, string>;
+  max_time_seconds: number;
+  context: Record<string, unknown>;
+  framework_version: string | null;
+  source: string;
+  is_follow_up: boolean;
+  follow_up_of_question_id: string | null;
 }
 
 export interface InterviewRow {
@@ -59,7 +76,10 @@ interface AssessmentContext {
   technologies: string[];
 }
 
-async function loadContext(assessmentId: string): Promise<AssessmentContext> {
+/** Load the real assessment context an interview question is built from. */
+export async function loadAssessmentContext(
+  assessmentId: string,
+): Promise<AssessmentContext> {
   const assessment = await loadAssessmentById(assessmentId);
   const challenge = await pool.query(
     `SELECT title, required_functionality FROM challenges WHERE assessment_id = $1`,
@@ -146,21 +166,285 @@ export function buildDeterministicQuestions(
   return questions;
 }
 
-const QuestionsSchema = (u: unknown): { category: string; question: string }[] => {
-  if (!Array.isArray(u)) throw new Error("Expected an array of questions");
-  return u.map((q) => {
-    const o = q as Record<string, unknown>;
-    if (typeof o.question !== "string" || typeof o.category !== "string") {
-      throw new Error("Invalid question shape");
+/** The 5 scoring dimensions for a Phase C interview answer (weights sum to 100). */
+export const INTERVIEW_DIMENSIONS = [
+  { key: "technicalCorrectness", label: "Technical correctness", weight: 30 },
+  { key: "depthOfUnderstanding", label: "Depth of understanding", weight: 25 },
+  { key: "relevance", label: "Relevance", weight: 15 },
+  { key: "projectEvidence", label: "Project / code evidence", weight: 15 },
+  { key: "communicationClarity", label: "Communication & clarity", weight: 15 },
+] as const;
+
+export type InterviewDimensionKey =
+  (typeof INTERVIEW_DIMENSIONS)[number]["key"];
+
+/** Documented rubric text per dimension — shown to the candidate in feedback. */
+export const INTERVIEW_DIMENSION_RUBRIC: Record<InterviewDimensionKey, string> = {
+  technicalCorrectness:
+    "Correct facts and correct reasoning, with no material errors; claims about APIs, code or concepts match the candidate's real project.",
+  depthOfUnderstanding:
+    "Explains why, not just what: underlying principles, trade-offs and edge cases, not surface recall.",
+  relevance:
+    "Answers the question actually asked and stays on the competency being assessed.",
+  projectEvidence:
+    "Cites concrete evidence from the candidate's own code, project, tests or evaluation results.",
+  communicationClarity:
+    "Clear, structured and easy to follow, in precise technical language. Accent, grammar and language proficiency are never penalised.",
+};
+
+/** One pre-generated question with its full persisted spec (Phase C). */
+export interface PreGeneratedQuestionSpec {
+  category: InterviewCategory;
+  competencyId: string;
+  difficulty: string;
+  question: string;
+  expectedPoints: string[];
+  scoringRubric: Record<string, string>;
+  maxTimeSeconds: number;
+  context: Record<string, unknown>;
+}
+
+/**
+ * Resolve the competency-framework role for a candidate's interview.
+ * An explicit, valid role id wins; otherwise the candidate's target_roles
+ * are matched by keyword; otherwise the generic backend-developer role is
+ * used. The resolution is recorded in the question context so it is
+ * auditable — it is never silently guessed at scoring time.
+ */
+export async function resolveRoleForCandidate(
+  candidateId: string,
+  explicitRoleId?: string,
+): Promise<{ role: RoleFramework; resolvedFrom: "explicit" | "profile" | "default" }> {
+  const framework = getFramework(FRAMEWORK_VERSION);
+  if (explicitRoleId) {
+    const role = framework.roles.find((r) => r.roleId === explicitRoleId);
+    if (!role) {
+      throw new ApiError(
+        400,
+        `Unknown role "${explicitRoleId}" (known: ${framework.roles.map((r) => r.roleId).join(", ")})`,
+      );
     }
-    return { category: o.category, question: o.question };
+    return { role, resolvedFrom: "explicit" };
+  }
+  const cand = await pool.query(
+    `SELECT target_roles FROM candidates WHERE id = $1`,
+    [candidateId],
+  );
+  const targets = ((cand.rows[0]?.target_roles as string[] | undefined) ?? []).map((t) =>
+    t.toLowerCase(),
+  );
+  const match = (re: RegExp): boolean => targets.some((t) => re.test(t));
+  let roleId: string | null = null;
+  if (match(/full[\s-]?stack/)) roleId = "full-stack-developer";
+  else if (match(/front[\s-]?end/)) roleId = "frontend-developer";
+  else if (match(/data[\s-]?scient/)) roleId = "data-scientist";
+  else if (match(/ai|machine[\s-]?learning|\bml\b/)) roleId = "ai-ml-engineer";
+  else if (match(/python/)) roleId = "python-developer";
+  else if (match(/sde|software[\s-]?(development[\s-]?)?engineer|software[\s-]?developer/))
+    roleId = "software-development-engineer";
+  else if (match(/back[\s-]?end/)) roleId = "backend-developer";
+  const role =
+    framework.roles.find((r) => r.roleId === roleId) ??
+    framework.roles.find((r) => r.roleId === "backend-developer")!;
+  return { role, resolvedFrom: roleId ? "profile" : "default" };
+}
+
+/** Match evaluation weak areas to role competencies by skill overlap. */
+function weakCompetencyIds(
+  role: RoleFramework,
+  weakAreas: string[],
+): string[] {
+  const weakText = weakAreas.join(" ").toLowerCase();
+  const scored = role.competencies
+    .map((c) => {
+      const hits = c.skills.filter((s) => weakText.includes(s.toLowerCase())).length;
+      const nameHit = weakText.includes(c.name.toLowerCase().split(" ")[0]) ? 1 : 0;
+      return { id: c.id, hits: hits + nameHit };
+    })
+    .filter((s) => s.hits > 0)
+    .sort((a, b) => b.hits - a.hits);
+  return scored.map((s) => s.id);
+}
+
+/**
+ * Deterministic Phase C question builder: exactly 7 questions.
+ * Q1–Q5 cover all 5 competencies of the role (one each, in framework
+ * order); Q6 targets the weakest competency (from evaluation weak areas,
+ * else the highest-weight competency); Q7 is a project-understanding
+ * question on the highest-weight competency. Each question carries its
+ * competency, difficulty, expected answer points (from the L3 rubric +
+ * real project context), the 5-dimension rubric, and its time budget.
+ * No random generation happens during the live interview.
+ */
+export function buildPhaseCQuestions(
+  ctx: AssessmentContext,
+  role: RoleFramework,
+): PreGeneratedQuestionSpec[] {
+  const file = ctx.changedFiles[0] ?? "the main implementation file";
+  const projectRef = `your project work on "${ctx.challengeTitle}"`;
+  const weak = weakCompetencyIds(role, ctx.weakAreas);
+  const weakest =
+    role.competencies.find((c) => c.id === weak[0]) ??
+    [...role.competencies].sort((a, b) => b.weight - a.weight)[0];
+  const top =
+    [...role.competencies].sort((a, b) => b.weight - a.weight)[0];
+  const categories: InterviewCategory[] = [
+    "project_understanding",
+    "architecture_design",
+    "code_changes",
+    "fundamentals",
+    "debugging",
+    "security_performance",
+    "testing_edge_cases",
+  ];
+  const specFor = (
+    competency: RoleFramework["competencies"][number],
+    category: InterviewCategory,
+    question: string,
+    extraPoints: string[],
+  ): PreGeneratedQuestionSpec => ({
+    category,
+    competencyId: competency.id,
+    difficulty: competency.difficulty,
+    question,
+    expectedPoints: [
+      competency.rubric.L3,
+      `A concrete example from your own code or project (${file}).`,
+      `Trade-offs or edge cases for ${competency.name}.`,
+      ...extraPoints,
+    ],
+    scoringRubric: { ...INTERVIEW_DIMENSION_RUBRIC },
+    maxTimeSeconds: env.interviewPerQuestionSeconds,
+    context: {
+      challengeTitle: ctx.challengeTitle,
+      changedFiles: ctx.changedFiles,
+      failedTests: ctx.failedTests,
+      passedTests: ctx.passedTests,
+      technologies: ctx.technologies,
+      competencyName: competency.name,
+    },
+  });
+  const questions: PreGeneratedQuestionSpec[] = role.competencies.map((c, i) =>
+    specFor(
+      c,
+      categories[i],
+      `${c.interviewQuestionMapping} Answer with reference to ${projectRef}${ctx.changedFiles.length ? `, especially the changes you made in ${file}` : ""}.`,
+      [],
+    ),
+  );
+  questions.push(
+    specFor(
+      weakest,
+      categories[5],
+      ctx.weakAreas.length > 0
+        ? `Your evaluation noted a weak area: ${ctx.weakAreas[0]}. In the context of ${weakest.name}, what would you do differently next time to strengthen it, and how would you check that the improvement actually worked?`
+        : `For ${weakest.name} — the area this role weighs most heavily — what is the hardest part of applying it to ${projectRef}, and how did you handle it?`,
+      ctx.failedTests.length > 0 ? [`What the failing test "${ctx.failedTests[0]}" taught you.`] : [],
+    ),
+    specFor(
+      top,
+      categories[6],
+      `In your own words, what does this project do, and which part of it did the challenge "${ctx.challengeTitle}" ask you to change? Walk through the most important change and how you tested it.`,
+      ctx.technologies.length > 0
+        ? [`How ${ctx.technologies.slice(0, 3).join(", ")} shaped the change.`]
+        : [],
+    ),
+  );
+  return questions;
+}
+
+const RefinedQuestionsSchema = (
+  expectedCompetencyIds: string[],
+) => (u: unknown): { competencyId: string; question: string }[] => {
+  if (!Array.isArray(u) || u.length !== 7) {
+    throw new Error("Expected exactly 7 refined questions");
+  }
+  return u.map((q, i) => {
+    const o = q as Record<string, unknown>;
+    if (
+      typeof o.question !== "string" ||
+      o.question.trim().length < 10 ||
+      o.competencyId !== expectedCompetencyIds[i]
+    ) {
+      throw new Error("Invalid refined question shape or competency mismatch");
+    }
+    return { competencyId: o.competencyId as string, question: (o.question as string).trim() };
   });
 };
+
+/**
+ * Pre-generate exactly 7 interview questions from the candidate's real
+ * data (code snapshot, repo analysis, evaluation results + weak
+ * competencies, role framework). The LLM may only refine the question
+ * wording — it never changes the competency, the count, or the expected
+ * points. Any LLM failure falls back to the deterministic builder and the
+ * response is labelled mock, never "live".
+ */
+export async function pregenerateInterviewQuestions(opts: {
+  assessmentId: string;
+  candidateId: string;
+  roleId?: string;
+}): Promise<{
+  questions: PreGeneratedQuestionSpec[];
+  roleId: string;
+  frameworkVersion: string;
+  generationProvider: "live" | "mock";
+  generationMethod: "llm" | "deterministic";
+}> {
+  const ctx = await loadAssessmentContext(opts.assessmentId);
+  const { role } = await resolveRoleForCandidate(opts.candidateId, opts.roleId);
+  const frameworkVersion = FRAMEWORK_VERSION;
+  let questions = buildPhaseCQuestions(ctx, role);
+  let generationProvider: "live" | "mock" = "mock";
+  let generationMethod: "llm" | "deterministic" = "deterministic";
+  if (llmConfigured()) {
+    try {
+      const refined = await chatJson(
+        {
+          system:
+            "You are a senior technical interviewer. Refine the given interview questions so each one is specific to the candidate's real project, changes and test results. Return EXACTLY 7 questions in the same order, with the same competencyId values — only the question wording may change. Do not invent facts about the candidate. Return strict JSON: an array of {competencyId, question}.",
+          user: JSON.stringify({
+            context: ctx,
+            roleId: role.roleId,
+            draftQuestions: questions.map((q) => ({
+              competencyId: q.competencyId,
+              question: q.question,
+            })),
+          }),
+          jsonMode: true,
+        },
+        RefinedQuestionsSchema(questions.map((q) => q.competencyId)),
+      );
+      questions = questions.map((q, i) => ({ ...q, question: refined[i].question }));
+      generationProvider = "live";
+      generationMethod = "llm";
+    } catch {
+      // LLM failure never blocks the interview — deterministic questions
+      // stand, labelled mock (no live model output was used).
+    }
+  }
+  return {
+    questions,
+    roleId: role.roleId,
+    frameworkVersion,
+    generationProvider,
+    generationMethod,
+  };
+}
 
 export async function generateInterview(opts: {
   assessmentId: string;
   candidateId: string;
-}): Promise<{ interview: InterviewRow; questions: InterviewQuestionRow[] }> {
+  roleId?: string;
+}): Promise<{
+  interview: InterviewRow;
+  questions: InterviewQuestionRow[];
+  roleId: string;
+  frameworkVersion: string;
+  /** "live" only when LLM output was actually used; otherwise "mock". */
+  generationProvider: "live" | "mock";
+  generationMethod: "llm" | "deterministic";
+}> {
   const assessment = await loadAssessmentById(opts.assessmentId);
   if (assessment.candidate_id !== opts.candidateId) {
     throw new ApiError(403, "This assessment belongs to another candidate");
@@ -177,37 +461,27 @@ export async function generateInterview(opts: {
       `SELECT * FROM interview_questions WHERE interview_id = $1 ORDER BY question_order ASC`,
       [existing.rows[0].id],
     );
+    const rows = questions.rows as InterviewQuestionRow[];
     return {
       interview: existing.rows[0] as InterviewRow,
-      questions: questions.rows as InterviewQuestionRow[],
+      questions: rows,
+      roleId: (rows[0]?.context?.roleId as string | undefined) ?? "unknown",
+      frameworkVersion: rows[0]?.framework_version ?? "unknown",
+      // Pre-existing questions were generated by an earlier call; their
+      // provider is whatever that call recorded in the question context.
+      generationProvider: (rows[0]?.context?.generationProvider as "live" | "mock" | undefined) ?? "mock",
+      generationMethod: (rows[0]?.context?.generationMethod as "llm" | "deterministic" | undefined) ?? "deterministic",
     };
   }
-  const ctx = await loadContext(opts.assessmentId);
-  let questions = buildDeterministicQuestions(ctx);
-  if (llmConfigured()) {
-    try {
-      const refined = await chatJson(
-        {
-          system:
-            "You are a senior technical interviewer. Refine the given interview questions so each one is specific to the candidate's real project, changes and test results. Keep all 7-8 questions, keep the categories, do not invent facts about the candidate. Return strict JSON: an array of {category, question}.",
-          user: JSON.stringify({ context: ctx, draftQuestions: questions }),
-          jsonMode: true,
-        },
-        QuestionsSchema,
-      );
-      const valid = refined.filter((q) =>
-        (INTERVIEW_CATEGORIES as readonly string[]).includes(q.category),
-      );
-      if (valid.length >= 5) {
-        questions = valid.map((q) => ({
-          category: q.category as InterviewCategory,
-          question: q.question,
-        }));
-      }
-    } catch {
-      // LLM failure never blocks the interview — deterministic questions stand.
-    }
-  }
+  // Phase C pre-generation (see services/interviewSession.ts): exactly 7
+  // questions, one per role competency plus two targeted at the weakest
+  // areas, each persisted with its full spec before any session starts.
+  const { questions, roleId, frameworkVersion, generationProvider, generationMethod } =
+    await pregenerateInterviewQuestions({
+      assessmentId: opts.assessmentId,
+      candidateId: opts.candidateId,
+      roleId: opts.roleId,
+    });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -219,15 +493,44 @@ export async function generateInterview(opts: {
     const interviewId = interview.rows[0].id as string;
     const inserted: InterviewQuestionRow[] = [];
     for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
       const row = await client.query(
-        `INSERT INTO interview_questions (interview_id, category, question, question_order)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [interviewId, questions[i].category, questions[i].question, i],
+        `INSERT INTO interview_questions
+           (interview_id, category, question, question_order,
+            competency_id, difficulty, expected_points, scoring_rubric,
+            max_time_seconds, context, framework_version, source, is_follow_up)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pre_generated', false)
+         RETURNING *`,
+        [
+          interviewId,
+          q.category,
+          q.question,
+          i,
+          q.competencyId,
+          q.difficulty,
+          JSON.stringify(q.expectedPoints),
+          JSON.stringify(q.scoringRubric),
+          q.maxTimeSeconds,
+          JSON.stringify({
+            ...q.context,
+            roleId,
+            generationProvider,
+            generationMethod,
+          }),
+          frameworkVersion,
+        ],
       );
       inserted.push(row.rows[0] as InterviewQuestionRow);
     }
     await client.query("COMMIT");
-    return { interview: interview.rows[0] as InterviewRow, questions: inserted };
+    return {
+      interview: interview.rows[0] as InterviewRow,
+      questions: inserted,
+      roleId,
+      frameworkVersion,
+      generationProvider,
+      generationMethod,
+    };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;
@@ -301,6 +604,15 @@ export function evaluateAnswerDeterministic(
   };
 }
 
+/**
+ * Legacy single-answer endpoint (pre-session flow). Answers are
+ * INSERT-ONCE: a second submit for the same question is rejected with
+ * 409 — the old ON CONFLICT DO UPDATE re-submit behaviour was removed
+ * in Phase C (submitted answers are immutable; see the
+ * trg_interview_answers_immutable trigger in migration 011). Follow-ups
+ * are a session-flow feature only (see services/interviewSession.ts)
+ * and are NOT created here.
+ */
 export async function answerQuestion(opts: {
   interviewId: string;
   candidateId: string;
@@ -323,9 +635,16 @@ export async function answerQuestion(opts: {
   const question = q.rows[0] as InterviewQuestionRow;
   const answer = opts.answer.trim();
   if (answer.length < 5) throw new ApiError(400, "Answer is too short");
+  const already = await pool.query(
+    `SELECT 1 FROM interview_answers WHERE question_id = $1`,
+    [opts.questionId],
+  );
+  if (already.rows.length) {
+    throw new ApiError(409, "This question has already been answered — answers are locked");
+  }
   // Expected concepts come from the assessment context (real data only).
   const ctx = interview.assessment_id
-    ? await loadContext(interview.assessment_id)
+    ? await loadAssessmentContext(interview.assessment_id)
     : null;
   const expectedConcepts = [
     ...(ctx?.changedFiles.map((f) => f.split("/").pop() ?? f) ?? []),
@@ -359,45 +678,13 @@ export async function answerQuestion(opts: {
         evaluation.problemSolving * 0.15) *
         100,
     ) / 100;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO interview_answers (question_id, answer, evaluation, score)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (question_id) DO UPDATE SET answer = EXCLUDED.answer, evaluation = EXCLUDED.evaluation, score = EXCLUDED.score`,
-      [opts.questionId, answer, JSON.stringify(evaluation), score],
-    );
-    // Adaptive follow-up: a weak answer earns a targeted follow-up question.
-    let followUp: InterviewQuestionRow | null = null;
-    if (score < 60) {
-      const existing = await client.query(
-        `SELECT * FROM interview_questions WHERE interview_id = $1 AND category = 'follow_up' ORDER BY question_order DESC LIMIT 1`,
-        [opts.interviewId],
-      );
-      const alreadyAsked = await client.query(
-        `SELECT 1 FROM interview_answers ia JOIN interview_questions iq ON iq.id = ia.question_id
-          WHERE iq.interview_id = $1 AND iq.category = 'follow_up'`,
-        [opts.interviewId],
-      );
-      if (existing.rows.length === 0 && alreadyAsked.rows.length === 0) {
-        const text = `You scored lower on: "${question.question}". Let's go deeper — what specifically was unclear or difficult there, and how would you approach it with more time?`;
-        const row = await client.query(
-          `INSERT INTO interview_questions (interview_id, category, question, question_order)
-           VALUES ($1, 'follow_up', $2, 100) RETURNING *`,
-          [opts.interviewId, text],
-        );
-        followUp = row.rows[0] as InterviewQuestionRow;
-      }
-    }
-    await client.query("COMMIT");
-    return { evaluation, score, followUp };
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  await pool.query(
+    `INSERT INTO interview_answers
+       (question_id, answer, evaluation, score, answered_at, locked_at)
+     VALUES ($1, $2, $3, $4, now(), now())`,
+    [opts.questionId, answer, JSON.stringify(evaluation), score],
+  );
+  return { evaluation, score, followUp: null };
 }
 
 export interface InterviewReport {
@@ -412,87 +699,20 @@ export interface InterviewReport {
   evidence: Record<string, unknown>;
 }
 
-export async function buildInterviewReport(
-  interviewId: string,
-  candidateId: string,
-): Promise<InterviewReport> {
-  const interview = await loadInterviewForCandidate(interviewId, candidateId);
-  const rows = await pool.query(
-    `SELECT iq.id, iq.category, iq.question, iq.question_order,
-            ia.answer, ia.score, ia.evaluation
-       FROM interview_questions iq
-       LEFT JOIN interview_answers ia ON ia.question_id = iq.id
-      WHERE iq.interview_id = $1 ORDER BY iq.question_order ASC`,
-    [interviewId],
-  );
-  const transcript = rows.rows.map((r) => ({
-    category: String(r.category),
-    question: String(r.question),
-    answer: (r.answer as string | null) ?? null,
-    score: r.score === null ? null : Number(r.score),
-    evaluation: (r.evaluation as Record<string, unknown> | null) ?? null,
-  }));
-  const answered = transcript.filter((t) => t.score !== null);
-  const finalScore =
-    answered.length > 0
-      ? Math.round((answered.reduce((s, t) => s + (t.score ?? 0), 0) / answered.length) * 100) / 100
-      : null;
-  const strengths = transcript
-    .filter((t) => (t.score ?? 0) >= 70)
-    .map((t) => `Strong answer on ${t.category.replace(/_/g, " ")}.`);
-  const gaps = transcript
-    .filter((t) => t.score !== null && (t.score ?? 0) < 50)
-    .map((t) => t.category.replace(/_/g, " "));
-  const learningAreas = [...new Set(gaps)];
-  const report: InterviewReport = {
-    interviewId,
-    assessmentId: interview.assessment_id,
-    finalScore,
-    transcript,
-    perQuestion: transcript.map((t) => ({
-      question: t.question,
-      category: t.category,
-      score: t.score,
-      evaluation: t.evaluation,
-    })),
-    strengths,
-    knowledgeGaps: gaps,
-    learningAreas,
-    evidence: {
-      questionsAsked: transcript.length,
-      questionsAnswered: answered.length,
-      assessmentId: interview.assessment_id,
-    },
-  };
-  await pool.query(
-    `UPDATE interviews SET score = $1, report = $2, status = 'completed', transcript = $3 WHERE id = $4`,
-    [
-      finalScore,
-      JSON.stringify(report),
-      JSON.stringify(transcript),
-      interviewId,
-    ],
-  );
-  // Phase 7: the AI interview is complete — tell the candidate.
-  await notifyCandidate(candidateId, {
-    type: "interview",
-    title: "AI interview complete",
-    body:
-      finalScore === null
-        ? "Your AI interview is complete and the report is ready to view."
-        : `Your AI interview is complete — final score ${finalScore}. The full report is ready to view.`,
-    link: "/assessment",
-  });
-  return report;
-}
-
+/**
+ * READ-ONLY report read (Phase C fix for C14). Viewing a report must
+ * never finalise the interview: this returns the stored report, or null
+ * when the interview has not been finished yet. The report is written
+ * exactly once by the explicit finish transition in
+ * services/interviewSession.ts (finishSession), which also persists the
+ * immutable interview_reports row.
+ */
 export async function getInterviewReport(
   interviewId: string,
   candidateId: string,
 ): Promise<InterviewReport | null> {
   const interview = await loadInterviewForCandidate(interviewId, candidateId);
   if (interview.report) return interview.report as unknown as InterviewReport;
-  if (interview.status === "completed") return buildInterviewReport(interviewId, candidateId);
   return null;
 }
 
