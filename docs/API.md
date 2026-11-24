@@ -101,7 +101,10 @@ explicit 24 Nov 2026 directive for a real interview; the feature is
 approved under that directive only, local-only, no push/deploy):
 `POST /:id/interview/generate` pre-generates exactly 7 frozen questions
 (competency spec persisted; optional `{roleId}`, mock-labelled when no
-live AI). **Phase G (24 Nov 2026):** the generate response returns
+live AI). `generationProvider` is `"live"` ONLY when the live refine
+response actually validates against the strict refine schema — a failed
+or unvalidated refinement reports `"deterministic"` and stores the
+failure as `generationFailure`, never `"live"` (F2, 24 Nov 2026). **Phase G (24 Nov 2026):** the generate response returns
 `{interview, questionCount: 7, roleId, frameworkVersion,
 generationProvider, generationMethod}` ONLY — it used to return the full
 question rows, including `expected_points` and `scoring_rubric`, i.e.
@@ -111,7 +114,8 @@ by a regression test); question texts are served one at a time, stripped,
 via `GET /interviews/:id/session` only. → `POST /interviews/:id/session/start` (intro) →
 `POST /interviews/:id/session/readiness` `{acknowledged: true}` →
 `GET /interviews/:id/session` (begins the clock, serves ONLY the
-current question) → `POST /interviews/:id/session/answer`
+current question, including its `questionType` — `project_specific` /
+`conceptual` / `engineering_scenario` — and `competencyId`) → `POST /interviews/:id/session/answer`
 `{questionId, answer, confirmShort?}` (empty 400, short → warning flag,
 duplicate 409, late 410) → `POST /interviews/:id/session/explain-again`
 (max 1/question, 2/session; never reveals the expected answer) →
@@ -122,6 +126,8 @@ duplicate 409, late 410) → `POST /interviews/:id/session/explain-again`
 admin bypass per the recruiter report gate). Every scoring attempt is
 recorded in `interview_evaluation_attempts` (migration 013) with a
 structured failure kind — `timeout`, `rate_limited` (HTTP 429),
+`auth_failed` (HTTP 401/403 from the provider — 2-attempt cap, like
+invalid responses),
 `server_error` (HTTP 5xx), `network_error`, `invalid_response`
 (invalid JSON / failed schema validation) — never prompt/answer
 content. Retries only re-run scoring against the stored answer (the
@@ -129,7 +135,7 @@ submitted answer is never unlocked or overwritten; a successful retry
 stores its evaluation/score on its attempt row because
 `interview_answers` is immutable). Bounded: max 3 attempts total per
 question for transient failures, 2 when every failure is an invalid
-model response (then `permanently_failed`); exponential backoff +
+model response or an auth failure (then `permanently_failed`); exponential backoff +
 jitter between attempts (~1s before attempt 2, ~2s before attempt 3,
 capped at 8s). States: `pending` / `processing` / `completed` /
 `retryable_failed` / `permanently_failed`. Completed → idempotent
@@ -140,7 +146,11 @@ report lists pending/failed questions with their state and failure
 kind (`perQuestion[].evaluationState` / `failureKind`,
 top-level `failedEvaluations` / `evaluationFailures`) and the final
 score stays the mean over scored questions only — a missing score is
-excluded, never zero. `GET /interviews/:id/report` is READ-ONLY
+excluded, never zero. **F5 (24 Nov 2026):** retry also covers
+follow-up evaluations (attempt-1 is recorded when the follow-up is
+submitted; the finished report prefers a completed retried follow-up
+score; migration 014 widens the failure-kind CHECK to include
+`auth_failed`). `GET /interviews/:id/report` is READ-ONLY
 (404 until finished; viewing never finalises — C14 fix) and is open to
 the candidate (owner) plus authorized recruiters/admins (application
 ownership gate). Scoring is 5 dimensions — technical correctness 30,

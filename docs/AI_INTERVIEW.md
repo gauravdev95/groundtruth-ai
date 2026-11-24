@@ -189,6 +189,17 @@ blend (`S = C×0.50 + I×0.30 + E×0.20`), bands and safeguards are in
   scoring an answer, the answer is kept with evaluation **pending**
   and **no score is substituted**. The interview continues; the
   pending item is visible in the report.
+- **Evaluation retry (F3, 24 Nov 2026) — root cause.** Before F3 a
+  failed live scoring left the answer pending with no recovery path:
+  the candidate could neither re-answer (answers are insert-once, 409)
+  nor re-trigger scoring, so a transient provider failure permanently
+  lost that question's score and the report carried a silent gap. The
+  retry endpoint (`POST /interviews/:id/session/retry-evaluation`,
+  migration 013) re-runs scoring against the stored answer only —
+  bounded (3 attempts transient, 2 for invalid-response/auth, then
+  `permanently_failed`), idempotent once completed, 409 on duplicates.
+  The same retry covers follow-up evaluations (F5, migration 014
+  adds the `auth_failed` failure kind for provider 401/403).
 - **Question generation failure:** if generation fails, no interview
   is created (no partial question set is ever served).
 

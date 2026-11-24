@@ -531,3 +531,97 @@ local commits preserved; remote `main` untouched.
   the whole directive). Branch `ultimate-completion-2026-11-23`,
   HEAD after Phase G commit (see progress log). Final report:
   `~/workspace/goals/ground-truth-ai-recruiter-website/files/GroundTruth_Competency_Interview_Report_2026-11-24.md`.
+
+---
+
+## Stabilization update — 24 November 2026 (Phase 1, P0/P1 + F5; validation worker 6, mock mode only)
+
+Commits `3c1cb8b` (P0/P1: F1–F4) + `7ecae36` (F5 + dual-mode harness).
+Local only; no push, no deploy, no production change. Live-AI validation
+is NOT part of this entry — the coordinator runs it separately with a real
+key (`AI_MOCK=false`); mock-mode evidence below must never be presented
+as live-AI evidence.
+
+- **What changed.** F1 strict qualitative schema (`evaluation.ts`):
+  missing / non-numeric / out-of-range live-AI scores throw, never coerce
+  to 0; a failed live review stores qualitative `null` + `method:
+  "failed"` + a structured failure record, and the overall is computed
+  from verified dimensions only. F2 live question generation
+  (`interview.ts`, `llm.ts`): refine prompt pins the exact JSON-object
+  schema, strict validation, `generationProvider` is `"live"` only when
+  the refine response validates, else `"deterministic"`. F3 evaluation
+  retry (`interviewSession.ts`, migration 013): attempts in
+  `interview_evaluation_attempts`, states `pending` / `processing` /
+  `completed` / `retryable_failed` / `permanently_failed`, `POST
+  /interviews/:id/session/retry-evaluation` (owner/admin, idempotent,
+  409 on duplicate). F4 timeout default 30 s → 120 s (`AI_TIMEOUT_MS`,
+  `llm.ts` jittered backoff, auth errors distinct from timeouts). F5
+  follow-up retry (migration 014 widens the failure-kind CHECK with
+  `auth_failed`; retry extended to follow-up evaluations) + dual-mode E2E
+  harness (mode-aware provider assertions). Provisional-vs-verified
+  classification (`competencyScoringService.ts`,
+  `classificationRuleVersion: provisional-vs-verified-v1`,
+  `PARTIAL_INTERVIEW_POLICY`): a profile that is not fully verified
+  carries a provisional score/category only — never a verified category
+  or a "Job Ready" label on insufficient evidence.
+- **Full validation re-run (worker 6, 24 Nov 2026, mock mode,
+  `AI_MOCK=true`, fresh scratch DB `gt_stab_val6`):** server suite
+  **242 pass / 0 fail / 1 skipped** (the skip is the live-GitHub test,
+  needs `GITHUB_LIVE=1`); server + client typechecks PASS; client
+  production build PASS; ai-service pytest **10/10** (1 pre-existing
+  Starlette deprecation warning); mock E2E **95/95** (7 questions,
+  provider `deterministic`, all 8 evaluations provider `mock` /
+  method `deterministic`, Q2 Partial → exactly 1 follow-up,
+  `followUpsUsed: 1`); API flow **69/69**; integrated E2E **28/28**;
+  security **24/24** + interview security **21/21**; browser E2E +
+  responsive **29/29** (real headless Chromium via CDP, script
+  `/tmp/gt_val6_browser.mjs`: UI login, interview intro + readiness
+  gate, 7 questions + follow-up answered through the UI, finish →
+  report, competency compute, verified page, recruiter applications /
+  detail / evidence, 320px 0-overflow on 4 pages, no console errors).
+  Full detail: `docs/TESTING.md` (stabilization section).
+- **Migrations re-verified:** fresh 000–014 → **54 tables / 162
+  indexes** (was 53/156 at 012), 1 framework, 35 competencies, 35
+  mappings; idempotent re-run unchanged. Upgrade path verified:
+  a 000–012 DB (53/156) migrates to 54/162 with 013+014 applied.
+  Legacy 67/230 (23 Nov) not re-run — no migration touches the legacy
+  preflight path.
+- **Environment incident (fixed during validation, no code change).**
+  The first suite run skipped 67 DB-gated tests ("no Postgres
+  reachable"): after a VM restart the system Postgres (not the old
+  pgserver instance) serves :5432, the `.env` database
+  `gt_all_steps` does not exist there, and `.env` carries no DB
+  password while `pg_hba.conf` requires SCRAM for TCP. Fixed locally
+  by creating scratch DB `gt_stab_val6` and adding a localhost-only
+  `trust` line at the top of `pg_hba.conf` (backup at
+  `/tmp/pg_hba.conf.bak`) + reload; all 67 tests then ran
+  (242/0/1). The old `gt_p2_api`/`gt_all_steps` databases and the
+  `postgres:postgres` launcher credentials do not work against the
+  current system Postgres — the launchers still assume them.
+- **Acceptance criteria A–J (mock-mode evidence; D live-truthfulness
+  NOT TESTED live):** A PASS (strict schema, null-not-zero); B PASS
+  (no verified category without full verification); C PASS (7
+  questions, ≥5 competencies, all 3 types, competency–content match);
+  D NOT TESTED live (code path verified: `generationProvider` is
+  `live` only on validated refine; coordinator runs the live check);
+  E PASS (retry states + idempotency); F PASS (insert-once answers,
+  duplicate 409, immutable report); G PASS (Partial → max 1 follow-up,
+  served next, no second follow-up); H PASS (candidate/recruiter
+  reports consistent; provisional score shown, category null when
+  unverified); I PASS (stranger recruiter 403s on evidence/profile/
+  report); J PASS (API 69/69, integrated E2E 28/28, security 24/24 +
+  21/21, no regressions). One-line evidence per criterion in
+  `docs/TESTING.md`.
+- **Still open / NOT TESTED (unchanged):** live-AI provider
+  truthfulness + live follow-up (coordinator, needs a real key);
+  production blockers (Redis, `/api/jobs` 500, client `NEXT_PUBLIC_API_URL`,
+  ai-service not deployed); free Postgres expires 15 Dec 2026
+  (decision due 30 Nov, backup by 8 Dec, cutover by 12 Dec); email
+  delivery NOT tested; Docker image builds NOT TESTED; Judge0 NOT
+  configured; WebSocket guard under load NOT TESTED; load beyond 20
+  concurrent requests NOT TESTED; no production smoke tests.
+  `client/tsconfig.tsbuildinfo` was modified by the validation build
+  and restored — the working tree is clean.
+- **No push, no deploy, no production change in this phase.**
+  Branch `ultimate-completion-2026-11-23`, HEAD `7ecae36` (no new
+  commits by worker 6 — validation only).

@@ -31,6 +31,32 @@ dense vector embeddings.
 > question specs (expected points + rubrics) to the candidate — now it
 > returns only a question count; questions are served one at a time,
 > stripped, via the session endpoint.
+> **Stabilization, 24 Nov 2026 (Phase 1, commits `3c1cb8b` + `7ecae36`,
+> validation worker 6, mock mode only — live-AI validation by the
+> coordinator afterwards):** F1 strict qualitative schema (a missing
+> live-AI score now fails loudly, never silently becomes 0); F2 live
+> question generation with strict refine validation + `generationProvider`
+> truthful (`live` only when the refine response validates, else
+> `deterministic`); F3 evaluation retry (`POST
+> /interviews/:id/session/retry-evaluation`, attempts in
+> `interview_evaluation_attempts`, migration 013); F4 LLM timeout
+> default 30 s → 120 s; F5 follow-up retry (migration 014 widens the
+> failure-kind CHECK with `auth_failed`) + dual-mode E2E harness
+> (mode-aware provider assertions, mock and live). Provisional-vs-verified
+> classification: a profile that is not fully verified carries a
+> provisional score/category only — never a verified category or a
+> "Job Ready" label on insufficient evidence (`classificationRuleVersion:
+> provisional-vs-verified-v1`). Re-validated 24 Nov 2026 (mock mode,
+> fresh scratch DB `gt_stab_val6`, migrations 000–014 → 54 tables /
+> 162 indexes): server suite **242 pass / 0 fail / 1 skipped** (the skip
+> is the live-GitHub test), ai-service pytest 10/10, mock E2E **95/95**,
+> API flow 69/69, integrated E2E 28/28, security 24/24 + interview
+> security 21/21, browser E2E + responsive **29/29** (real Chromium:
+> full interview via UI incl. follow-up, competency compute, recruiter
+> applications/detail/evidence, 320px 0-overflow on 4 pages). Live-AI
+> results (provider `live`, follow-up under real AI) are NOT in this
+> validation — the coordinator runs them separately; nothing here
+> claims live-AI evidence.
 > **Nothing here is deployed yet.** The production deployment is a separate,
 > gated step — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the
 > checklist and the four open production blockers (Redis, `/api/jobs` 500,

@@ -98,6 +98,27 @@ claimed without evidence.
    contains no question text, `expected_points`, `scoring_rubric` or
    `context`. Verified live: E2E step "generate response leaks no
    question text / expected points / rubrics" PASS.
+5. **Evaluation retry is owner-only and cannot fabricate a score
+   (stabilization F3/F5, 24 Nov 2026).** `POST
+   /interviews/:id/session/retry-evaluation` accepts only the
+   candidate owner (same ownership check as the session endpoints) or
+   an admin; any other user gets 403, and a retry of someone else's
+   evaluation is rejected (unit test). Retries re-run scoring against
+   the stored answer only — the submitted answer is never unlocked or
+   overwritten (`interview_answers` is immutable, duplicate submit
+   409). A completed retry is idempotent (same stored result, no new
+   attempt row); a concurrent duplicate retry → 409 (one in-flight
+   attempt per question, DB-enforced); permanently failed or no
+   retries left → 409. A failed evaluation is reported as
+   pending/failed with its failure kind, never as a substituted score,
+   and the final score is the mean over scored questions only — a
+   missing score is excluded, never zero. `generationProvider` is
+   `"live"` only when the live refine response validates; a failed
+   refinement reports `"deterministic"`, so a mock run can never be
+   presented as live (verified in the mock E2E: provider
+   `deterministic`, evaluation provider `mock` / method
+   `deterministic`; live-provider truthfulness itself is NOT TESTED
+   live in this validation — the coordinator runs it).
 
 ## Still open (user decisions / NOT TESTED)
 

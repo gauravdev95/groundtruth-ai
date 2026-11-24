@@ -41,8 +41,8 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
 1. **Redis connectivity — BLOCKED.** No Redis service on Render.
    Create one and set `REDIS_URL` on the server.
 2. **Production DB migration — BLOCKED.** Live DB holds the old
-   Alembic schema; migrations 000–012 never applied. Run preflight +
-   000–012 per `docs/DEPLOYMENT.md` §3 step 4 (never hand-edit).
+   Alembic schema; migrations 000–014 never applied. Run preflight +
+   000–014 per `docs/DEPLOYMENT.md` §3 step 4 (never hand-edit).
 3. **Client API env var — PENDING.** Set `NEXT_PUBLIC_API_URL` on the
    client and redeploy (baked in at build time).
 4. **Production AI service — PENDING.** ai-service is not on Render
@@ -61,6 +61,7 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
 | Uploads 503 | Cloudinary env vars missing | Set `CLOUDINARY_*` on the server. |
 | Forgot-password sends nothing | SMTP unconfigured, or Render Free blocks SMTP 25/465/587 | Set `SMTP_*` (paid plan) or switch to an HTTP email API; run a delivery test to Gaurav's address first. |
 | `/match` 503 "No embedding stored" | Candidate/job not yet re-embedded | Wait for the worker, or run `npm run backfill:embeddings`; check worker logs. |
+| Interview answer shows evaluation pending / failed | Live-AI scoring failed (timeout, 401/403, 5xx, invalid response) — the answer is kept, no score substituted | `POST /interviews/:id/session/retry-evaluation` `{questionId}` as the candidate owner (or admin). Bounded retries (3 transient / 2 invalid-response-or-auth, then `permanently_failed`); a completed retry is idempotent; a concurrent duplicate retry → 409. Check `interview_evaluation_attempts` for the failure kind. Never re-submit the answer — answers are insert-once (409). |
 | Login 429 | Rate limit (5/min/IP) | Wait 60s; legitimate users rarely hit this. |
 
 ## Performance (local evidence, 23 Nov 2026)
