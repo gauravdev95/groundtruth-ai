@@ -943,141 +943,21 @@ export async function loadInterviewForCandidate(
   return res.rows[0] as InterviewRow;
 }
 
-interface AnswerEvaluation {
-  accuracy: number;
-  understanding: number;
-  depth: number;
-  relevance: number;
-  problemSolving: number;
-  method: "llm" | "deterministic";
-  notes: string;
-}
-
-const AnswerSchema = (u: unknown): AnswerEvaluation => {
-  const o = u as Record<string, unknown>;
-  const num = (v: unknown): number => {
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-  };
-  return {
-    accuracy: num(o.accuracy),
-    understanding: num(o.understanding),
-    depth: num(o.depth),
-    relevance: num(o.relevance),
-    problemSolving: num(o.problemSolving),
-    method: "llm",
-    notes: typeof o.notes === "string" ? o.notes : "",
-  };
-};
-
-/** Deterministic per-answer evaluation: concept coverage + depth bands. */
-export function evaluateAnswerDeterministic(
-  question: string,
-  answer: string,
-  expectedConcepts: string[],
-): AnswerEvaluation {
-  const lower = answer.toLowerCase();
-  const covered = expectedConcepts.filter((c) => lower.includes(c.toLowerCase()));
-  const coverage = expectedConcepts.length ? covered.length / expectedConcepts.length : 0;
-  const words = answer.trim().split(/\s+/).filter(Boolean).length;
-  const depthBand = words < 20 ? 30 : words < 60 ? 55 : words < 150 ? 75 : 85;
-  const relevance = question.length > 0 && words >= 10 ? 70 : 40;
-  return {
-    accuracy: Math.round(coverage * 70 + (words >= 20 ? 15 : 0)),
-    understanding: Math.round(coverage * 60 + depthBand * 0.4),
-    depth: depthBand,
-    relevance,
-    problemSolving: Math.round(coverage * 50 + (words >= 40 ? 20 : 0)),
-    method: "deterministic",
-    notes:
-      covered.length > 0
-        ? `Answer mentioned ${covered.length} of ${expectedConcepts.length} expected concept(s): ${covered.join(", ")}.`
-        : "Answer did not mention the expected concepts for this question.",
-  };
-}
-
 /**
- * Legacy single-answer endpoint (pre-session flow). Answers are
- * INSERT-ONCE: a second submit for the same question is rejected with
- * 409 — the old ON CONFLICT DO UPDATE re-submit behaviour was removed
- * in Phase C (submitted answers are immutable; see the
- * trg_interview_answers_immutable trigger in migration 011). Follow-ups
- * are a session-flow feature only (see services/interviewSession.ts)
- * and are NOT created here.
+ * Phase 2, G3.6 — the legacy single-answer endpoint (pre-session flow)
+ * was REMOVED here, with its route in routes/assessments.ts: it was
+ * the last live caller of a silent deterministic fallback (any LLM
+ * failure stored a deterministic score as if scored, with no pending
+ * state, no attempt row and no failure kind), so a deterministic score
+ * could count toward interview coverage. No caller remains: the
+ * client and the E2E script use POST /session/answer only, which
+ * scores through scoreSessionAnswer() with attempt recording and
+ * fail-loud behaviour (see services/interviewSession.ts). Answers are
+ * submitted only through the session flow now; the insert-once
+ * locking and the immutability trigger (migration 011) are unchanged
+ * and covered by the session-flow tests.
  */
-export async function answerQuestion(opts: {
-  interviewId: string;
-  candidateId: string;
-  questionId: string;
-  answer: string;
-}): Promise<{
-  evaluation: AnswerEvaluation;
-  score: number;
-  followUp: InterviewQuestionRow | null;
-}> {
-  const interview = await loadInterviewForCandidate(opts.interviewId, opts.candidateId);
-  if (interview.status === "completed") {
-    throw new ApiError(409, "This interview is already completed");
-  }
-  const q = await pool.query(
-    `SELECT * FROM interview_questions WHERE id = $1 AND interview_id = $2`,
-    [opts.questionId, opts.interviewId],
-  );
-  if (!q.rows.length) throw new ApiError(404, "Question not found");
-  const question = q.rows[0] as InterviewQuestionRow;
-  const answer = opts.answer.trim();
-  if (answer.length < 5) throw new ApiError(400, "Answer is too short");
-  const already = await pool.query(
-    `SELECT 1 FROM interview_answers WHERE question_id = $1`,
-    [opts.questionId],
-  );
-  if (already.rows.length) {
-    throw new ApiError(409, "This question has already been answered — answers are locked");
-  }
-  // Expected concepts come from the assessment context (real data only).
-  const ctx = interview.assessment_id
-    ? await loadAssessmentContext(interview.assessment_id)
-    : null;
-  const expectedConcepts = [
-    ...(ctx?.changedFiles.map((f) => f.split("/").pop() ?? f) ?? []),
-    ...(ctx?.technologies ?? []),
-    ...(ctx?.challengeTitle.split(/\s+/).filter((w) => w.length > 4) ?? []),
-  ].slice(0, 12);
-  let evaluation: AnswerEvaluation;
-  if (llmConfigured()) {
-    try {
-      evaluation = await chatJson(
-        {
-          system:
-            "You are a senior technical interviewer evaluating one interview answer. Judge engineering knowledge only — never penalise accent, grammar, or language proficiency. Score 0-100 per dimension. Return strict JSON {accuracy, understanding, depth, relevance, problemSolving, notes}.",
-          user: JSON.stringify({ question: question.question, answer, expectedConcepts }),
-          jsonMode: true,
-        },
-        AnswerSchema,
-      );
-    } catch {
-      evaluation = evaluateAnswerDeterministic(question.question, answer, expectedConcepts);
-    }
-  } else {
-    evaluation = evaluateAnswerDeterministic(question.question, answer, expectedConcepts);
-  }
-  const score =
-    Math.round(
-      (evaluation.accuracy * 0.3 +
-        evaluation.understanding * 0.25 +
-        evaluation.depth * 0.15 +
-        evaluation.relevance * 0.15 +
-        evaluation.problemSolving * 0.15) *
-        100,
-    ) / 100;
-  await pool.query(
-    `INSERT INTO interview_answers
-       (question_id, answer, evaluation, score, answered_at, locked_at)
-     VALUES ($1, $2, $3, $4, now(), now())`,
-    [opts.questionId, answer, JSON.stringify(evaluation), score],
-  );
-  return { evaluation, score, followUp: null };
-}
+
 
 export interface InterviewReport {
   interviewId: string;

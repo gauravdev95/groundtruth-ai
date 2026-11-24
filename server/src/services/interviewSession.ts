@@ -2,7 +2,11 @@ import { pool } from "../config/db";
 import { env } from "../config/env";
 import { ApiError } from "../middleware/errorHandler";
 import { chatJson, llmConfigured } from "./llm";
-import { categoryForScore, getFramework } from "./competencyScoringService";
+import {
+  assessInterviewCoverage,
+  categoryForScore,
+  getFramework,
+} from "./competencyScoringService";
 import { FRAMEWORK_VERSION } from "../config/competencyFramework";
 import {
   loadInterviewForCandidate,
@@ -61,6 +65,17 @@ export interface InterviewSessionRow {
 
 export const SESSION_ACTIVE_STATUSES = ["not_started", "intro", "ready", "in_progress"];
 
+/**
+ * Framework interview size (Phase 2, G3.2): a complete interview has
+ * exactly 7 pre-generated original questions. This is the single
+ * constant every completeness check uses — a stored report with fewer
+ * rows (legacy, pre-Phase-C) can never read complete, however many of
+ * its rows are scored. startSession enforces the same count at session
+ * start; collectSources (competencyProfile) enforces it when reading a
+ * stored report.
+ */
+export const EXPECTED_INTERVIEW_QUESTIONS = 7;
+
 export type AnswerOutcome = "complete" | "partial" | "missed" | "pending";
 
 export interface SessionAnswerEvaluation {
@@ -103,7 +118,15 @@ export type EvaluationState =
   | "processing"
   | "completed"
   | "retryable_failed"
-  | "permanently_failed";
+  | "permanently_failed"
+  /**
+   * Report-only (Phase 2, G3.1): the question was never answered, so
+   * there is no evaluation to be pending — it must not be lumped in
+   * with "pending". Never written to interview_evaluation_attempts
+   * (migration 013 CHECK admits only the five attempt states above);
+   * it appears only on SessionReport.perQuestion[].evaluationState.
+   */
+  | "unanswered";
 
 /** Total scoring attempts allowed per question for transient failures
  *  (timeout / 429 / 5xx / network). Attempt 1 is the initial scoring
@@ -279,6 +302,17 @@ export interface SessionReport {
     score: number | null;
     evaluation: Record<string, unknown> | null;
     originalAnswer: string | null;
+    /**
+     * Phase 2, G3.3: the ORIGINAL answer's own score, as stored on the
+     * immutable interview_answers row (null when the original scoring
+     * never produced one). The question's `score` above is the
+     * EFFECTIVE score — a follow-up re-tests the same competency
+     * point, so its score supersedes the original for that question —
+     * but the original score stays visible here next to it, never
+     * overwritten. When no follow-up (and no completed retry) exists,
+     * originalScore equals score.
+     */
+    originalScore: number | null;
     followUp: {
       questionId: string;
       question: string;
@@ -301,6 +335,32 @@ export interface SessionReport {
   timing: { totalSeconds: number | null; perQuestionSeconds: (number | null)[] };
   followUpsUsed: number;
   pendingEvaluations: number;
+  /**
+   * Phase 2, G3.1: questions that were never answered (expired or
+   * never reached). Counted from the perQuestion statuses, exactly
+   * like pendingEvaluations — the two together are the true unscored
+   * count (pendingEvaluations + unansweredCount), never just the
+   * pending half.
+   */
+  unansweredCount: number;
+  /**
+   * Phase 2, G1.4 — interview-completeness contract (the frontend
+   * implements against these exact fields). All four are derived in
+   * computeSessionReport from the same perQuestion data, through the
+   * single PARTIAL_INTERVIEW_POLICY definition
+   * (assessInterviewCoverage in competencyScoringService):
+   *  - interviewComplete: every required original question has a
+   *    scored evaluation and none is pending.
+   *  - provisionalNote: null when complete, else "provisional — X of
+   *    7 questions scored" — a provisional score is never shown
+   *    without this note.
+   *  - questionsScored / questionsRequired: scored vs required
+   *    original questions (required is the 7 pre-generated questions).
+   */
+  interviewComplete: boolean;
+  provisionalNote: string | null;
+  questionsScored: number;
+  questionsRequired: number;
   /** P0 F3: how many questions ended in a failed evaluation, and the
    *  per-question list (questionId, state, failureKind) so a pending /
    *  failed question is visible in the report instead of silent. */
@@ -816,11 +876,37 @@ export async function retryEvaluation(opts: {
     }
   }
 
+  // Phase 2, G3.5 — auth-failure recovery: a permanently_failed
+  // evaluation is terminal, EXCEPT when the failure kind is
+  // auth_failed. An auth failure means the provider key was bad /
+  // expired / revoked at scoring time; once the key is rotated the
+  // same stored answer can (and should) be scored. So exactly ONE
+  // additional attempt cycle is allowed after an auth permanently_
+  // failed, for the candidate or an admin. The cycle is consumed by
+  // counting attempts against the normal budget: the recovery attempt
+  // is attempt maxAttempts + 1, and any retry after that sees
+  // attemptsUsed > maxAttempts and is rejected — a second revoked key
+  // cannot spin retries forever. Every other failure kind stays
+  // terminal: a timeout / 5xx / invalid response that exhausted its
+  // budget is never retried.
+  let authRecovery = false;
   if (latest && latest.state === "permanently_failed") {
-    throw new ApiError(
-      409,
-      "This evaluation has permanently failed — no further retries are allowed",
+    if (latest.failure_kind !== "auth_failed") {
+      throw new ApiError(
+        409,
+        "This evaluation has permanently failed — no further retries are allowed",
+      );
+    }
+    const kindsSoFar = allAttempts.rows.map(
+      (r) => (r.failure_kind as EvaluationFailureKind | null) ?? null,
     );
+    if (attemptsUsed > maxAttemptsForFailureKinds(kindsSoFar)) {
+      throw new ApiError(
+        409,
+        "The auth-failure recovery retry has already been used — no further retries are allowed",
+      );
+    }
+    authRecovery = true;
   }
   if (latest && latest.state === "pending") {
     throw new ApiError(
@@ -833,7 +919,11 @@ export async function retryEvaluation(opts: {
     (r) => (r.failure_kind as EvaluationFailureKind | null) ?? null,
   );
   const maxAttempts = maxAttemptsForFailureKinds(failureKinds);
-  if (attemptsUsed >= maxAttempts) {
+  // The auth-recovery cycle is one attempt beyond the normal budget
+  // (see above); without it the budget check below would reject the
+  // recovery attempt before it runs.
+  const effectiveMaxAttempts = authRecovery ? maxAttempts + 1 : maxAttempts;
+  if (!authRecovery && attemptsUsed >= maxAttempts) {
     if (latest) {
       await finalizeEvaluationAttempt(latest.id, {
         state: "permanently_failed",
@@ -869,6 +959,9 @@ export async function retryEvaluation(opts: {
   for (;;) {
     const current = await latestEvaluationAttempt(opts.interviewId, opts.questionId);
     const attemptNumber = (current?.attempt_number ?? 0) + 1;
+    // Phase 2, G3.5: the auth-recovery cycle runs one attempt past
+    // the normal budget (effectiveMaxAttempts); the post-failure
+    // budget check below still ends the cycle after that one attempt.
     const kindsNow = (
       await pool.query(
         `SELECT failure_kind FROM interview_evaluation_attempts
@@ -877,7 +970,7 @@ export async function retryEvaluation(opts: {
       )
     ).rows.map((r) => (r.failure_kind as EvaluationFailureKind | null) ?? null);
     const maxAttempts = maxAttemptsForFailureKinds(kindsNow);
-    if (attemptNumber > maxAttempts) {
+    if (attemptNumber > Math.max(maxAttempts, effectiveMaxAttempts)) {
       if (current) {
         await finalizeEvaluationAttempt(current.id, {
           state: "permanently_failed",
@@ -1211,9 +1304,18 @@ async function setCurrentQuestion(
   );
 }
 
-/** Finalise a session: build + persist the immutable report, mark the
- *  interview completed. Used by the explicit finish endpoint AND by the
- *  session-expiry path (terminal status "expired"). */
+/** Finalise a session: build + persist the immutable report, and mark
+ *  the interview with the session's TERMINAL status. Used by the
+ *  explicit finish endpoint (terminal status "completed") AND by the
+ *  session-expiry path (terminal status "expired"). Phase 2, G3.7: an
+ *  expired session is stored as status 'expired' (migration 015
+ *  widens the interviews status CHECK) — never rewritten to
+ *  'completed'. The report itself is still persisted (it is the
+ *  honest record of what was answered), but collectSources
+ *  (competencyProfile) only treats status='completed' interviews as
+ *  a profile source, so an expired 3/7 interview can never pose as a
+ *  completed interview source; completeness is judged from the
+ *  report's coverage, not from the row's status. */
 async function finalizeSession(
   db: Db,
   interview: InterviewRow,
@@ -1252,8 +1354,8 @@ async function finalizeSession(
     evaluation: p.evaluation,
   }));
   await db.query(
-    `UPDATE interviews SET score = $1, report = $2, status = 'completed', transcript = $3 WHERE id = $4`,
-    [report.finalScore, JSON.stringify(report), JSON.stringify(transcript), interview.id],
+    `UPDATE interviews SET score = $1, report = $2, status = $3, transcript = $4 WHERE id = $5`,
+    [report.finalScore, JSON.stringify(report), terminalStatus, JSON.stringify(transcript), interview.id],
   );
   await db.query(
     `UPDATE interview_sessions
@@ -1348,12 +1450,18 @@ async function computeSessionReport(
         : fuAns && fuAns.score !== null && fuAns.score !== undefined
           ? Number(fuAns.score)
           : null;
-    // Effective score: a follow-up answer replaces the original score for
-    // the competency (the follow-up re-tests the same weak point).
-    // Otherwise a completed RETRY attempt supplies the score — the
-    // original answer row is immutable, so the retry result lives on
-    // the attempt row (P0 F3). A missing score is never treated as zero:
-    // unscored questions are excluded from every mean below.
+    // Effective score (Phase 2, G3.3 — ruling, kept replacement):
+    // a follow-up answer SUPERSEDES the original score for this
+    // question, because the follow-up re-tests the same competency
+    // point the original answer was weak on; the follow-up's score is
+    // therefore the question's score. The original answer and its own
+    // score are NOT discarded — they stay stored (immutable answer
+    // row) and visible in the report as originalAnswer /
+    // originalScore, next to the follow-up's score. Otherwise a
+    // completed RETRY attempt supplies the score — the original answer
+    // row is immutable, so the retry result lives on the attempt row
+    // (P0 F3). A missing score is never treated as zero: unscored
+    // questions are excluded from every mean below.
     const retryEval =
       (completedAttempt?.evaluation as Record<string, unknown> | undefined) ?? null;
     const retryScore =
@@ -1374,6 +1482,9 @@ async function computeSessionReport(
             : null;
     // P0 F3: per-question evaluation transparency — pending/failed
     // questions carry their state and failure kind in the report.
+    // Phase 2, G3.1: a question with NO answer is "unanswered", never
+    // "pending" — there is no evaluation in flight for it, and calling
+    // it pending hid unscored questions from the pending count.
     let evaluationState: EvaluationState;
     let failureKind: EvaluationFailureKind | null = null;
     if (effectiveScore !== null) {
@@ -1384,7 +1495,7 @@ async function computeSessionReport(
     } else if (ans) {
       evaluationState = "pending";
     } else {
-      evaluationState = "pending";
+      evaluationState = "unanswered";
     }
     const status =
       effectiveScore !== null
@@ -1394,7 +1505,6 @@ async function computeSessionReport(
           : ans
             ? "pending_evaluation"
             : "unanswered";
-    if (status === "pending_evaluation") pendingEvaluations += 1;
     if (effectiveScore !== null) {
       effectiveScores.push(effectiveScore);
       if (q.competency_id) {
@@ -1431,6 +1541,13 @@ async function computeSessionReport(
       score: effectiveScore,
       evaluation: effectiveEval,
       originalAnswer: (ans?.answer as string | undefined) ?? null,
+      // Phase 2, G3.3: the original answer's own score, straight off
+      // the immutable answer row — visible alongside the effective
+      // (possibly follow-up-superseded) score above.
+      originalScore:
+        ans && ans.score !== null && ans.score !== undefined
+          ? Number(ans.score)
+          : null,
       followUp: fu
         ? {
             questionId: fu.question_id as string,
@@ -1489,6 +1606,21 @@ async function computeSessionReport(
       state: p.evaluationState,
       failureKind: p.failureKind,
     }));
+  // Phase 2, G3.1 + G1.4: the unscored counts are derived here from
+  // the perQuestion STATUSES — never from a running counter, never
+  // trusted from a stored number. pendingEvaluations counts only
+  // questions awaiting an evaluation; unansweredCount counts questions
+  // never answered. Together they are the true unscored count. The
+  // completeness fields go through the single policy definition
+  // (assessInterviewCoverage), so the report and the stored profile
+  // can never disagree about whether this interview is complete.
+  pendingEvaluations = perQuestion.filter((p) => p.status === "pending_evaluation").length;
+  const unansweredCount = perQuestion.filter((p) => p.status === "unanswered").length;
+  const coverage = assessInterviewCoverage({
+    questionsScored: effectiveScores.length,
+    questionsRequired: perQuestion.length,
+    pendingEvaluations,
+  });
   const startedMs = session.started_at ? Date.parse(session.started_at) : null;
   const endedMs = session.completed_at
     ? Date.parse(session.completed_at)
@@ -1511,6 +1643,11 @@ async function computeSessionReport(
     },
     followUpsUsed: session.follow_ups_used,
     pendingEvaluations,
+    unansweredCount,
+    interviewComplete: coverage.complete,
+    provisionalNote: coverage.provisionalNote,
+    questionsScored: coverage.questionsScored,
+    questionsRequired: coverage.questionsRequired,
     failedEvaluations: evaluationFailures.length,
     evaluationFailures,
     generatedAt: new Date().toISOString(),

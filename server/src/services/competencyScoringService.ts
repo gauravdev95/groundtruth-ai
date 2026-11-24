@@ -87,8 +87,13 @@ export type EvidenceSource = "coding" | "interview" | "evidence";
  * framework snapshot), so a historical profile keeps the rule that
  * produced it and a rule change can never silently rewrite an old
  * result. Bump when the verified-category conditions change.
+ *
+ * v3 (Phase 2, G3.2): the required-question count is enforced as the
+ * framework constant (7) when coverage is read from a stored report,
+ * so a legacy short report (fewer than 7 rows, all scored) can no
+ * longer read complete or support a verified category.
  */
-export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v2";
+export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v3";
 
 // ── Partial-interview policy (SINGLE definition) ──────────────────────────
 // Every surface that talks about interview completeness — the candidate
@@ -100,8 +105,12 @@ export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v2";
 
 /** Question-level coverage of one interview, as read from its stored
  *  immutable report (interview_reports): only the REQUIRED ORIGINAL
- *  (pre-generated) questions count — follow-ups re-test a weak point
- *  and never stand in for an original question. */
+ *  (pre-generated) questions count. A follow-up re-tests the weak
+ *  point of one original question, and its score SUPERSEDES the
+ *  original's score for that question (Phase 2, G3.3 ruling) — but the
+ *  follow-up never adds a question to the count, and the original
+ *  answer and score stay stored and visible in the report next to the
+ *  follow-up's. */
 export interface InterviewCoverage {
   /** Original questions with a scored evaluation. */
   questionsScored: number;

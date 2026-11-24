@@ -4,6 +4,7 @@ import { ApiError } from "../middleware/errorHandler";
 import { loadAssessmentById } from "./assessments";
 import { getEvaluation } from "./evaluation";
 import { resolveRoleForCandidate } from "./interview";
+import { EXPECTED_INTERVIEW_QUESTIONS } from "./interviewSession";
 import {
   computeCompetencyProfile,
   getFramework,
@@ -48,7 +49,7 @@ import type { RoleCompetency } from "../config/competencyFramework";
 // explicit `isFinal` flag: only Complete and Practical Threshold Not Met
 // are final; Incomplete / Insufficient Evidence profiles are
 // provisional drafts. Provisional vs verified (classification rule
-// `provisional-vs-verified-v2`, see competencyScoringService): a draft
+// `provisional-vs-verified-v3`, see competencyScoringService): a draft
 // carries a PROVISIONAL score/category only — `verifiedCategory` is
 // null until every mandatory condition holds (all sources complete,
 // minimum evidence per competency, practical coding minimum met, and
@@ -341,19 +342,35 @@ async function collectSources(
       // a scored evaluation; anything less is provisional, stated with
       // its coverage. A report without per-question detail leaves the
       // interview unverified (coverage null).
+      //
+      // Phase 2, G3.2: questionsRequired is the FRAMEWORK count
+      // (EXPECTED_INTERVIEW_QUESTIONS = 7), never the stored row
+      // count — a legacy 3-row report, all scored, used to read
+      // complete:true (3 of 3) and could support a verified L3/L4 on
+      // a 3-question interview. It now reads 3 of 7: incomplete.
+      //
+      // Phase 2, G3.1: the counts are recomputed here from the
+      // perQuestion STATUSES, never trusted from the stored report
+      // number — an old report whose stored pendingEvaluations
+      // undercounts (e.g. it counted pending rows but not unanswered
+      // ones) cannot leak a complete reading into the profile.
+      // unansweredCount rides with the coverage into the inputs
+      // fingerprint, so a coverage change refreshes a draft profile.
       const perQuestion = (report?.perQuestion as
         | { score?: unknown; status?: unknown; competencyId?: unknown }[]
         | undefined) ?? null;
-      const coverage: InterviewCoverage | null = perQuestion
+      const coverage: (InterviewCoverage & { unansweredCount: number }) | null = perQuestion
         ? {
             questionsScored: perQuestion.filter(
               (q) => q && typeof q.score === "number",
             ).length,
-            questionsRequired: perQuestion.length,
-            pendingEvaluations:
-              typeof report?.pendingEvaluations === "number"
-                ? (report.pendingEvaluations as number)
-                : perQuestion.filter((q) => q && q.status === "pending_evaluation").length,
+            questionsRequired: EXPECTED_INTERVIEW_QUESTIONS,
+            pendingEvaluations: perQuestion.filter(
+              (q) => q && q.status === "pending_evaluation",
+            ).length,
+            unansweredCount: perQuestion.filter(
+              (q) => q && q.status === "unanswered",
+            ).length,
           }
         : null;
       // Per-competency question coverage (v2, G4.4): required =

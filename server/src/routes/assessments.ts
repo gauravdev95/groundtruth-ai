@@ -32,7 +32,6 @@ import { evaluateAssessment, getEvaluation } from "../services/evaluation";
 import {
   generateInterview,
   toPublicGenerateResult,
-  answerQuestion,
   getInterviewReport,
   loadInterviewForCandidate,
 } from "../services/interview";
@@ -890,32 +889,15 @@ router.post(
   }),
 );
 
-// Legacy single-answer endpoint (pre-session flow). Insert-once, no
-// follow-ups; kept for the transition to the session flow (Phase E
-// rewrites the client onto /session/*).
-router.post(
-  "/interviews/:interviewId/answer",
-  llmRateLimit,
-  requireRole("candidate"),
-  asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ questionId: z.string().uuid(), answer: z.string().min(5).max(20000) })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
-    res.json(
-      await answerQuestion({
-        interviewId: req.params.interviewId,
-        candidateId: id,
-        questionId: parsed.data.questionId,
-        answer: parsed.data.answer,
-      }),
-    );
-  }),
-);
-
+// Phase 2, G3.6 — the legacy single-answer endpoint
+// POST /interviews/:interviewId/answer was REMOVED (it was the last
+// live caller of a silent deterministic fallback: any LLM failure
+// stored a deterministic score as if scored, with no pending state,
+// no attempt row and no failure kind). No caller remains — the client
+// and the E2E script use POST /session/answer only (see
+// /interviews/:interviewId/session/answer above), which scores through
+// scoreSessionAnswer() with attempt recording and fail-loud behaviour.
+// A POST to the removed path now falls through to the router's 404.
 // READ-ONLY report: viewing never finalises the interview (Phase C fix
 // for C14). Candidate (owner) or an authorized recruiter/admin (a
 // candidate who applied to one of their jobs). 404 until finished.
