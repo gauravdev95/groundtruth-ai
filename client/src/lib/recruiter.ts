@@ -87,6 +87,12 @@ export interface RecruiterApplication {
   /** Latest `matches.score` for this candidate+job, or null when the
    * matching engine has not scored this pair (never invented). */
   match_score: string | null;
+  /** Latest computed competency profile for this candidate (Phase F):
+   *  overall score, category id (L1–L4) and profile status — all null
+   *  when no profile has been computed yet ("Not assessed"). */
+  competency_overall_score: number | null;
+  competency_category: string | null;
+  competency_status: string | null;
 }
 
 export interface RecruiterDashboardData {

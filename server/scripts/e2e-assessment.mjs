@@ -7,7 +7,8 @@
 // → demo project → repo analysis → challenge → consent → Lab (fix the demo
 // bug + add per-user limiting) → run tests → submit (visible + hidden) →
 // evaluate → interview → verified profile → recruiter job → apply →
-// recruiter monitoring report + verified-skills evidence.
+// recruiter monitoring report + verified-skills evidence + competency
+// dashboard (Phase F: history, interview report, list chips, 403 gate).
 //
 // Usage:
 //   BASE_URL=http://localhost:4100 node scripts/e2e-assessment.mjs
@@ -353,6 +354,30 @@ async function main() {
   step("recruiter can inspect verified skills + evidence", evSkills.status === 200, `HTTP ${evSkills.status}`);
   const compRec = await call("GET", `/api/assessments/${asmId}/competency`, recruiterToken);
   step("recruiter can fetch the same competency profile (owns application)", compRec.status === 200 && compRec.json?.id === compCompute.json?.profile?.id, `HTTP ${compRec.status}`);
+
+  // ── 12b. Recruiter competency dashboard (Phase F) ──────────────────────
+  const evHistory = evSkills.json?.assessments ?? [];
+  const evEntry = evHistory.find((h) => h.id === asmId);
+  step("verified-skills carries assessment history with interview id + competency profile", evSkills.status === 200 && evEntry?.interviewId === ivId && evEntry?.competencyProfile?.id === compCompute.json?.profile?.id, `history=${evHistory.length}`);
+  const ivRecReport = await call("GET", `/api/assessments/interviews/${ivId}/report`, recruiterToken);
+  step("recruiter can fetch the interview report (owns application)", ivRecReport.status === 200 && typeof ivRecReport.json?.finalScore === "number" && Array.isArray(ivRecReport.json?.perQuestion), `final=${ivRecReport.json?.finalScore}`);
+  const recApps = await call("GET", "/api/recruiter/applications", recruiterToken);
+  const recApp = Array.isArray(recApps.json) ? recApps.json.find((r) => r.candidate_id === candidateId) : null;
+  step("recruiter applications list carries the competency chip fields", recApps.status === 200 && recApp?.competency_overall_score === compCompute.json?.profile?.overallScore && typeof recApp?.competency_category === "string", `score=${recApp?.competency_overall_score} category=${recApp?.competency_category}`);
+  const strangerEmail = `e2e-stranger-${RUN}@example.dev`;
+  const regStranger = await call("POST", "/api/auth/register", null, {
+    email: strangerEmail, password: "Test@1234", full_name: "E2E Stranger", role: "recruiter", company_name: "Other Corp",
+  });
+  const loginStranger = await call("POST", "/api/auth/login", null, { email: strangerEmail, password: "Test@1234" });
+  const strangerToken = loginStranger.json?.accessToken ?? loginStranger.json?.token;
+  step("second recruiter registers + logs in", regStranger.status === 201 && Boolean(strangerToken), `HTTP ${regStranger.status}`);
+  const strangerEv = await call("GET", `/api/assessments/verified-skills/${candidateId}`, strangerToken);
+  step("recruiter without an application is refused evidence (403)", strangerEv.status === 403, `HTTP ${strangerEv.status}`);
+  const strangerComp = await call("GET", `/api/assessments/${asmId}/competency`, strangerToken);
+  step("recruiter without an application is refused the competency profile (403)", strangerComp.status === 403, `HTTP ${strangerComp.status}`);
+  const strangerIv = await call("GET", `/api/assessments/interviews/${ivId}/report`, strangerToken);
+  step("recruiter without an application is refused the interview report (403)", strangerIv.status === 403, `HTTP ${strangerIv.status}`);
+
   const otherRec = await call("GET", `/api/assessments/${asmId}/monitoring/report`, studentToken);
   step("candidate cannot fetch recruiter report as candidate role", otherRec.status === 403, `HTTP ${otherRec.status}`);
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Columns3, FileText } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
 import {
   RECRUITER_STATUS_OPTIONS,
   fetchRecruiterApplications,
@@ -217,6 +218,13 @@ function PipelineContent() {
                               Match: {score ?? "No score yet"} · Applied{" "}
                               {new Date(a.created_at).toLocaleDateString()}
                             </p>
+                            <p style={{ marginTop: 8 }}>
+                              <CompetencyChip
+                                overallScore={a.competency_overall_score ?? null}
+                                category={a.competency_category ?? null}
+                                status={a.competency_status ?? null}
+                              />
+                            </p>
                             <div className="st-kanban-actions">
                               <select
                                 className="st-input st-select"
@@ -272,7 +280,9 @@ function PipelineContent() {
           <p style={{ color: "var(--muted)", fontSize: 13, marginTop: withdrawn > 0 ? 6 : 14 }}>
             <span className={statusChip("offer")}>offer</span> chips mark the
             stage; a card&apos;s match score appears only when the matching
-            engine has scored that candidate against the role.
+            engine has scored that candidate against the role, and the
+            competency chip shows their latest computed profile — or
+            &ldquo;Not assessed&rdquo; when no profile has been computed yet.
           </p>
         </>
       )}

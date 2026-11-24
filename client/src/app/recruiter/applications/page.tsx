@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Users } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
 import { fetchRecruiterApplications } from "@/lib/recruiter";
 import { formatMatchScore, type Application } from "@/lib/api";
 
@@ -81,7 +82,7 @@ function ApplicationsContent() {
             Every application <span className="blue">to your roles.</span>
           </>
         }
-        sub="Newest first. Open any row to see the applicant's full profile and move them through your pipeline. Match scores appear only when the matching engine has scored that candidate against the role — otherwise the row honestly shows none."
+        sub="Newest first. Open any row to see the applicant's full profile and move them through your pipeline. Match scores appear only when the matching engine has scored that candidate against the role — otherwise the row honestly shows none. The competency chip shows the candidate's latest computed profile (score + L1–L4 category); candidates with no computed profile show “Not assessed”."
         actions={
           <Link href="/recruiter/jobs/new" className="st-btn st-btn-blue">
             Post a job
@@ -153,6 +154,7 @@ function ApplicationsContent() {
                   <th>Candidate</th>
                   <th>Role</th>
                   <th>Match</th>
+                  <th>Competency</th>
                   <th>Status</th>
                   <th>Applied</th>
                 </tr>
@@ -176,6 +178,13 @@ function ApplicationsContent() {
                         <Link href={`/jobs/${a.job_id}`}>{a.job_title}</Link>
                       </td>
                       <td>{score ?? "No score yet"}</td>
+                      <td>
+                        <CompetencyChip
+                          overallScore={a.competency_overall_score ?? null}
+                          category={a.competency_category ?? null}
+                          status={a.competency_status ?? null}
+                        />
+                      </td>
                       <td>
                         <span className={statusChip(a.status)}>{a.status}</span>
                       </td>

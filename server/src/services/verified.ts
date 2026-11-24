@@ -28,6 +28,19 @@ export type VerificationStatus =
   | "Needs Improvement"
   | "Human Review Required";
 
+export interface VerifiedAssessmentHistory {
+  id: string;
+  status: string;
+  challengeTitle: string | null;
+  overallScore: number | null;
+  submittedAt: string | null;
+  /** Latest assessment-type interview for this assessment, if any. */
+  interviewId: string | null;
+  interviewScore: number | null;
+  /** Stored final competency profile for this assessment, when computed. */
+  competencyProfile: StoredCompetencyProfile | null;
+}
+
 export interface VerifiedProfile {
   candidateId: string;
   fullName: string;
@@ -50,6 +63,12 @@ export interface VerifiedProfile {
     qualityIssues: string[];
     submittedAt: string | null;
   } | null;
+  /** Every assessment for the candidate, newest first — the recruiter
+   *  assessment history (Phase F). Each row carries its interview id
+   *  (for the recruiter report view) and its stored competency profile,
+   *  when one has been computed. Empty when the candidate has never
+   *  started an assessment. */
+  assessments: VerifiedAssessmentHistory[];
   interviewScore: number | null;
   /** Final competency profile for the latest assessment, when one has
    *  been computed (Phase E). Null until computed; a non-final profile
@@ -85,19 +104,60 @@ export async function buildVerifiedProfile(
       ORDER BY vs.verified_at DESC`,
     [candidateId],
   );
-  const assessmentRow = await pool.query(
+  // Assessment history (Phase F): every assessment for the candidate,
+  // newest first. Each row is enriched with its evaluation score, its
+  // latest assessment-type interview (id + score) and its stored
+  // competency profile when one has been computed. `latestAssessment`
+  // below is derived from history[0], so the two can never disagree.
+  const assessmentRows = await pool.query(
     `SELECT a.*, c.title AS challenge_title
        FROM assessments a LEFT JOIN challenges c ON c.assessment_id = a.id
-      WHERE a.candidate_id = $1 ORDER BY a.created_at DESC LIMIT 1`,
+      WHERE a.candidate_id = $1 ORDER BY a.created_at DESC`,
     [candidateId],
   );
-  const latest = assessmentRow.rows[0];
+  const assessments: VerifiedAssessmentHistory[] = [];
+  let latestEvaluation: Awaited<ReturnType<typeof getEvaluation>> = null;
+  for (const row of assessmentRows.rows) {
+    const assessmentId = String(row.id);
+    const evaluation = await getEvaluation(assessmentId);
+    if (assessments.length === 0) latestEvaluation = evaluation;
+    const interview = await pool.query(
+      `SELECT id, score FROM interviews WHERE assessment_id = $1 AND interview_type = 'assessment' ORDER BY created_at DESC LIMIT 1`,
+      [assessmentId],
+    );
+    // A missing competency_results table (pre-012 database) must not
+    // break the verified profile — the profile is simply absent until
+    // migration 012 lands.
+    let competencyProfile: StoredCompetencyProfile | null = null;
+    try {
+      competencyProfile = await getStoredCompetencyProfile(assessmentId);
+    } catch {
+      competencyProfile = null;
+    }
+    assessments.push({
+      id: assessmentId,
+      status: String(row.status),
+      challengeTitle: (row.challenge_title as string | null) ?? null,
+      overallScore: evaluation?.overallScore ?? null,
+      submittedAt: (row.submitted_at as string | null) ?? null,
+      interviewId:
+        interview.rows.length && interview.rows[0].id
+          ? String(interview.rows[0].id)
+          : null,
+      interviewScore:
+        interview.rows.length && interview.rows[0].score !== null
+          ? Number(interview.rows[0].score)
+          : null,
+      competencyProfile,
+    });
+  }
+  const latest = assessmentRows.rows[0];
   let evaluation = null as Awaited<ReturnType<typeof getEvaluation>>;
   let testPassRate: number | null = null;
   let interviewScore: number | null = null;
   let integrityBlock = false;
   if (latest) {
-    evaluation = await getEvaluation(latest.id as string);
+    evaluation = latestEvaluation;
     const tests = await pool.query(
       `SELECT passed, total FROM test_execution_events
         WHERE assessment_id = $1 AND test_command = 'hidden test suite'`,
@@ -110,14 +170,7 @@ export async function buildVerifiedProfile(
       );
       testPassRate = totals.t > 0 ? Math.round((totals.p / totals.t) * 1000) / 10 : null;
     }
-    const interview = await pool.query(
-      `SELECT score FROM interviews WHERE assessment_id = $1 AND interview_type = 'assessment' ORDER BY created_at DESC LIMIT 1`,
-      [latest.id],
-    );
-    interviewScore =
-      interview.rows.length && interview.rows[0].score !== null
-        ? Number(interview.rows[0].score)
-        : null;
+    interviewScore = assessments[0]?.interviewScore ?? null;
     const integrity = await pool.query(
       `SELECT 1 FROM integrity_findings WHERE assessment_id = $1 AND status = 'human_review_required' LIMIT 1`,
       [latest.id],
@@ -128,13 +181,7 @@ export async function buildVerifiedProfile(
   let competencyProfile: StoredCompetencyProfile | null = null;
   if (latest) {
     // Final competency profile for the latest assessment, when computed.
-    // A missing table (pre-012 database) must not break the verified
-    // profile — the profile is simply absent until migration 012 lands.
-    try {
-      competencyProfile = await getStoredCompetencyProfile(String(latest.id));
-    } catch {
-      competencyProfile = null;
-    }
+    competencyProfile = assessments[0]?.competencyProfile ?? null;
     if (["active", "submitted", "evaluating", "ready", "draft"].includes(latest.status as string)) {
       status = "Assessment Pending";
     } else if (latest.status === "completed" && evaluation) {
@@ -177,6 +224,7 @@ export async function buildVerifiedProfile(
           submittedAt: (latest.submitted_at as string | null) ?? null,
         }
       : null,
+    assessments,
     interviewScore,
     competencyProfile,
     verificationStatus: status,
@@ -185,7 +233,7 @@ export async function buildVerifiedProfile(
         ? String(latest.submitted_at)
         : null,
     evidence: {
-      assessmentsCompleted: latest?.status === "completed" ? 1 : 0,
+      assessmentsCompleted: assessments.filter((a) => a.status === "completed").length,
       verifiedSkillsCount: skills.rows.length,
     },
   };

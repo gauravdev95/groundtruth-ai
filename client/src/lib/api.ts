@@ -43,6 +43,14 @@ export interface Application {
   candidate_graduation_year: number | null;
   match_score: string | null;
   match_model: string | null;
+  /** Latest computed competency profile for this candidate (Phase F):
+   *  overall score (0–100), category id (L1–L4) and profile status —
+   *  all null when no profile has been computed yet ("Not assessed"). */
+  competency_overall_score: number | null;
+  competency_category: string | null;
+  competency_status: string | null;
+  competency_assessment_id: string | null;
+  competency_computed_at: string | null;
 }
 
 /** A stored cosine score (-1..1) as a whole percent, or null when absent. */
@@ -292,6 +300,19 @@ export interface VerifiedSkill {
   assessmentId: string | null;
 }
 
+export interface VerifiedAssessmentHistory {
+  id: string;
+  status: string;
+  challengeTitle: string | null;
+  overallScore: number | null;
+  submittedAt: string | null;
+  /** Latest assessment-type interview for this assessment, if any. */
+  interviewId: string | null;
+  interviewScore: number | null;
+  /** Stored final competency profile for this assessment, when computed. */
+  competencyProfile: CompetencyProfileView | null;
+}
+
 export interface VerifiedProfile {
   candidateId: string;
   fullName: string;
@@ -309,6 +330,10 @@ export interface VerifiedProfile {
     qualityIssues: string[];
     submittedAt: string | null;
   } | null;
+  /** Every assessment for the candidate, newest first (Phase F) — the
+   *  recruiter assessment history. Each row carries its interview id
+   *  and its stored competency profile, when computed. */
+  assessments?: VerifiedAssessmentHistory[];
   interviewScore: number | null;
   /** Final competency profile for the latest assessment, when computed
    *  (Phase E). Null until computed; a non-final profile (Incomplete /
@@ -554,6 +579,18 @@ export function fetchProfileRecommendations(): Promise<ProfileRecommendations> {
 
 export function fetchVerifiedProfile(): Promise<VerifiedProfile> {
   return authedRequest<VerifiedProfile>("/api/assessments/profile/verified");
+}
+
+/** Recruiter view of one candidate's verified evidence (Phase F):
+ *  verified skills + assessment history + latest competency profile.
+ *  Server enforces the application-ownership gate — 403 when this
+ *  candidate never applied to one of the recruiter's jobs. */
+export function fetchCandidateEvidenceForRecruiter(
+  candidateId: string,
+): Promise<VerifiedProfile> {
+  return authedRequest<VerifiedProfile>(
+    `/api/assessments/verified-skills/${encodeURIComponent(candidateId)}`,
+  );
 }
 
 // ── Demo project + projects ────────────────────────────────────────────────

@@ -16,14 +16,28 @@ import {
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { CompetencyProfileView } from "@/components/assessment/CompetencyProfile";
+import { CodingEvaluationBreakdown } from "@/components/recruiter/CodingEvaluationBreakdown";
+import { RecruiterInterviewReport } from "@/components/recruiter/RecruiterInterviewReport";
 import { fetchApplicationDetail } from "@/lib/recruiter";
-import { formatMatchScore, type Application } from "@/lib/api";
+import {
+  ApiHttpError,
+  fetchCandidateEvidenceForRecruiter,
+  fetchInterviewReport,
+  fetchMonitoringReport,
+  formatMatchScore,
+  type Application,
+  type MonitoringReportData,
+  type SessionInterviewReport,
+  type VerifiedProfile,
+} from "@/lib/api";
 import {
   platformLabel,
   type FullProfile,
 } from "@/lib/student";
 
-// Phase 6 — candidate evidence view (per application).
+// Phase 6 — candidate evidence view (per application), extended in
+// Phase F with the interview breakdown and competency profile.
 //
 // Everything GroundTruth has independently checked about this candidate,
 // read from the stored records — never narrated or estimated. Each item
@@ -42,8 +56,16 @@ import {
 //   certificate / interview / manual) — the source is provenance, not a
 //   verification claim.
 // - Resumes: "Text extracted" only when extracted_text is stored.
-// - Interviews are deliberately NOT shown here: the AI interview is out
-//   of scope for Phase 6.
+// - Interviews (Phase F): the completed interview report is shown to
+//   authorized recruiters (application-ownership gate, server-side) —
+//   score, per-dimension and per-competency breakdown, per-question
+//   scores with the candidate's answers and feedback. 404 means the
+//   report is not ready yet, never a hidden failure.
+// - Competency profile (Phase F): the stored final profile for the
+//   latest assessment — overall + per-competency scores blended
+//   coding 50 / interview 30 / verified evidence 20, with the
+//   safeguards (Incomplete / Insufficient Evidence / Practical
+//   Threshold Not Met) shown honestly.
 
 function statusChip(status: string): string {
   switch (status) {
@@ -127,10 +149,55 @@ function EvidenceContent({ applicationId }: { applicationId: string }) {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Phase F: verified evidence (assessment history + competency profile),
+  // interview report and coding evaluation for the latest assessment.
+  const [evidence, setEvidence] = useState<VerifiedProfile | null>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [interviewReport, setInterviewReport] = useState<SessionInterviewReport | null>(null);
+  const [interviewState, setInterviewState] = useState<"idle" | "loading" | "ready" | "not-ready" | "error">("idle");
+  const [interviewError, setInterviewError] = useState<string | null>(null);
+  const [monitoring, setMonitoring] = useState<MonitoringReportData | null>(null);
 
   useEffect(() => {
     fetchApplicationDetail(applicationId)
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        fetchCandidateEvidenceForRecruiter(d.application.candidate_id)
+          .then((ev) => {
+            setEvidence(ev);
+            const history = ev.assessments ?? [];
+            const withInterview = history.find((h) => h.interviewId);
+            if (withInterview?.interviewId) {
+              setInterviewState("loading");
+              fetchInterviewReport(withInterview.interviewId)
+                .then((rep) => {
+                  setInterviewReport(rep);
+                  setInterviewState("ready");
+                })
+                .catch((err) => {
+                  if (err instanceof ApiHttpError && err.status === 404) {
+                    setInterviewState("not-ready");
+                  } else {
+                    setInterviewState("error");
+                    setInterviewError(
+                      err instanceof Error ? err.message : "Could not load the interview report.",
+                    );
+                  }
+                });
+            }
+            const latestAssessment = history[0];
+            if (latestAssessment) {
+              fetchMonitoringReport(latestAssessment.id)
+                .then(setMonitoring)
+                .catch(() => setMonitoring(null));
+            }
+          })
+          .catch((err) =>
+            setEvidenceError(
+              err instanceof Error ? err.message : "Could not load assessment evidence.",
+            ),
+          );
+      })
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Could not load this evidence."),
       )
@@ -492,9 +559,102 @@ function EvidenceContent({ applicationId }: { applicationId: string }) {
         </Section>
       </div>
 
+      {/* Phase F — competency profile, interview breakdown and coding
+          evaluation for the latest assessment. All three come from stored
+          server records; a missing piece is shown as missing, never
+          invented. */}
+      <div className="st-section-gap">
+        {(() => {
+          const history = evidence?.assessments ?? [];
+          const latestProfile =
+            evidence?.competencyProfile ??
+            history.find((h) => h.competencyProfile)?.competencyProfile ??
+            null;
+          const hasInterview = history.some((h) => h.interviewId);
+          return (
+            <>
+              {latestProfile ? (
+                <CompetencyProfileView profile={latestProfile} />
+              ) : (
+                <section className="st-panel" aria-label="Competency profile">
+                  <div className="st-panel-head">
+                    <div>
+                      <h2>Competency profile</h2>
+                      <p className="st-panel-desc">
+                        Overall and per-competency scores from the coding
+                        evaluation, the AI interview and verified evidence.
+                      </p>
+                    </div>
+                    <span className="st-chip st-chip-grey">Not assessed</span>
+                  </div>
+                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+                    {evidenceError
+                      ? `Assessment evidence could not be loaded: ${evidenceError}`
+                      : "No competency profile has been computed for this candidate yet — the candidate completes the coding assessment and interview first, then the profile is computed from those real results."}
+                  </p>
+                </section>
+              )}
+
+              {interviewState === "ready" && interviewReport ? (
+                <div style={{ marginTop: 20 }}>
+                  <RecruiterInterviewReport report={interviewReport} />
+                </div>
+              ) : (
+                <section className="st-panel" style={{ marginTop: 20 }} aria-label="Interview breakdown">
+                  <div className="st-panel-head">
+                    <div>
+                      <h2>Interview breakdown</h2>
+                      <p className="st-panel-desc">
+                        The candidate&apos;s completed AI technical interview —
+                        score, per-dimension and per-competency breakdown, and
+                        per-question answers with feedback.
+                      </p>
+                    </div>
+                  </div>
+                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+                    {interviewState === "loading"
+                      ? "Loading the interview report…"
+                      : interviewState === "not-ready"
+                        ? "The interview report is not ready yet — the candidate has not finished the interview."
+                        : interviewState === "error"
+                          ? `The interview report could not be loaded: ${interviewError ?? "unknown error"}`
+                          : !hasInterview
+                            ? "This candidate has not taken an interview yet."
+                            : "No interview report is available for this candidate yet."}
+                  </p>
+                </section>
+              )}
+
+              {monitoring?.evaluation ? (
+                <div style={{ marginTop: 20 }}>
+                  <CodingEvaluationBreakdown evaluation={monitoring.evaluation} />
+                </div>
+              ) : (
+                <section className="st-panel" style={{ marginTop: 20 }} aria-label="Coding evaluation breakdown">
+                  <div className="st-panel-head">
+                    <div>
+                      <h2>Coding evaluation — practical task</h2>
+                      <p className="st-panel-desc">
+                        The coding-task evaluation for the latest assessment:
+                        overall score plus the five dimensions.
+                      </p>
+                    </div>
+                  </div>
+                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+                    No coding evaluation exists for the latest assessment yet.
+                  </p>
+                </section>
+              )}
+            </>
+          );
+        })()}
+      </div>
+
       <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 20 }}>
-        Verification statuses come from stored checks only. Interviews are
-        not part of this view — the AI interview is out of scope for Phase 6.
+        Verification statuses come from stored checks only. The interview
+        breakdown and competency profile above are shown to you because
+        this candidate applied to one of your roles — they are assessment
+        results, not hiring decisions; you decide.
       </p>
     </>
   );

@@ -138,6 +138,30 @@ assessment result only — it never rejects or hires anyone; recruiters
 decide. `GET /profile/verified` also carries the latest assessment's
 stored profile as `competencyProfile` (null until computed).
 
+Recruiter competency dashboard (Phase F, same directive, local-only):
+- `GET /api/assessments/verified-skills/:candidateId` (recruiter/admin,
+  application-ownership gate, 403 otherwise) now also carries
+  `assessments` — every assessment for the candidate, newest first, each
+  with `id`, `status`, `challengeTitle`, `overallScore`, `submittedAt`,
+  `interviewId`, `interviewScore` and its stored `competencyProfile`
+  (null until computed). `latestAssessment` is derived from the same
+  history; `evidence.assessmentsCompleted` counts all completed
+  assessments, not just the latest.
+- `GET /api/recruiter/applications` and the dashboard's recent
+  applications each carry the candidate's latest computed profile as
+  `competency_overall_score` (number|null), `competency_category`
+  (L1–L4|null), `competency_status` (null until computed) and (list only)
+  `competency_assessment_id` / `competency_computed_at`. All null means
+  "Not assessed" — the UI never shows a category for a candidate with no
+  computed profile.
+- `GET /api/assessments/interviews/:interviewId/report` is already
+  recruiter-readable under the same gate (read-only, 404 until the
+  interview is finished) — Phase F surfaces it in the recruiter evidence
+  view with the per-question breakdown and answers, alongside the coding
+  evaluation breakdown from `GET /:id/monitoring/report`. No new route
+  was introduced in Phase F; the only new labels are the L1–L4
+  categories — "Verified Expert" and similar labels are never displayed.
+
 ## Messages / Notifications / Contact
 
 | Method | Path | Auth | Notes |

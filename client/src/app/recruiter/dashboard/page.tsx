@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
 import { useAuth } from "@/lib/auth-context";
 import {
   companySizeLabel,
@@ -295,6 +296,7 @@ function DashboardContent() {
                 <th>Candidate</th>
                 <th>Role</th>
                 <th>Match</th>
+                <th>Competency</th>
                 <th>Status</th>
                 <th>Applied</th>
               </tr>
@@ -312,6 +314,13 @@ function DashboardContent() {
                     <Link href={`/jobs/${a.job_id}`}>{a.job_title}</Link>
                   </td>
                   <td>{formatMatchScore(a.match_score) ?? "No score yet"}</td>
+                  <td>
+                    <CompetencyChip
+                      overallScore={a.competency_overall_score ?? null}
+                      category={a.competency_category ?? null}
+                      status={a.competency_status ?? null}
+                    />
+                  </td>
                   <td>
                     <span className="st-chip st-chip-blue">{a.status}</span>
                   </td>

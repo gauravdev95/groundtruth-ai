@@ -17,13 +17,20 @@ import {
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { CompetencyProfileView } from "@/components/assessment/CompetencyProfile";
+import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
 import {
   RECRUITER_STATUS_OPTIONS,
   fetchApplicationDetail,
   updateApplicationStatus,
   type RecruiterApplicationStatus,
 } from "@/lib/recruiter";
-import { formatMatchScore, type Application } from "@/lib/api";
+import {
+  fetchCandidateEvidenceForRecruiter,
+  formatMatchScore,
+  type Application,
+  type VerifiedProfile,
+} from "@/lib/api";
 import {
   branchLabel,
   degreeLabel,
@@ -85,6 +92,11 @@ function DetailContent({ applicationId }: { applicationId: string }) {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Recruiter evidence (Phase F): verified profile + assessment history +
+  // competency profile for this candidate. Loaded best-effort — a failure
+  // here never blocks the application itself.
+  const [evidence, setEvidence] = useState<VerifiedProfile | null>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [status, setStatus] = useState<RecruiterApplicationStatus>("reviewing");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -97,6 +109,13 @@ function DetailContent({ applicationId }: { applicationId: string }) {
         if (d.application.status !== "applied") {
           setStatus(d.application.status as RecruiterApplicationStatus);
         }
+        fetchCandidateEvidenceForRecruiter(d.application.candidate_id)
+          .then(setEvidence)
+          .catch((err) =>
+            setEvidenceError(
+              err instanceof Error ? err.message : "Could not load assessment evidence.",
+            ),
+          );
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Could not load this application."),
@@ -464,6 +483,102 @@ function DetailContent({ applicationId }: { applicationId: string }) {
           )}
         </Section>
       </div>
+
+      {/* Phase F — competency profile + assessment history. The profile is
+          the stored result for the candidate's latest assessed work
+          (coding 50 / interview 30 / verified evidence 20); a missing
+          profile is shown as "Not assessed", never invented. */}
+      {(() => {
+        const history = evidence?.assessments ?? [];
+        const latestProfile =
+          evidence?.competencyProfile ??
+          history.find((h) => h.competencyProfile)?.competencyProfile ??
+          null;
+        return (
+          <>
+            <div className="st-section-gap">
+              {latestProfile ? (
+                <CompetencyProfileView profile={latestProfile} />
+              ) : (
+                <section className="st-panel" aria-label="Competency profile">
+                  <div className="st-panel-head">
+                    <div>
+                      <h2>Competency profile</h2>
+                      <p className="st-panel-desc">
+                        Overall and per-competency scores from the coding
+                        evaluation, the AI interview and verified evidence.
+                      </p>
+                    </div>
+                    <span className="st-chip st-chip-grey">Not assessed</span>
+                  </div>
+                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+                    {evidenceError
+                      ? `Assessment evidence could not be loaded: ${evidenceError}`
+                      : "No competency profile has been computed for this candidate yet — the candidate completes the coding assessment and interview first, then the profile is computed from those real results."}
+                  </p>
+                </section>
+              )}
+            </div>
+
+            <section className="st-panel st-section-gap" aria-label="Assessment history">
+              <div className="st-panel-head">
+                <div>
+                  <h2>Assessment history</h2>
+                  <p className="st-panel-desc">
+                    Every assessment this candidate has taken, newest first —
+                    with the coding score, interview score and competency
+                    result for each. Full detail is on the evidence page.
+                  </p>
+                </div>
+                <span className="st-panel-icon" aria-hidden="true">
+                  <Target size={20} />
+                </span>
+              </div>
+              {evidenceError && history.length === 0 ? (
+                <p className="st-error-text" role="alert">
+                  {evidenceError}
+                </p>
+              ) : history.length === 0 ? (
+                <EmptyLine text="This candidate has not started an assessment yet." />
+              ) : (
+                <div className="st-stack">
+                  {history.map((h) => (
+                    <div key={h.id} className="st-kv-row">
+                      <span>
+                        {h.challengeTitle ?? "Assessment"}
+                        <br />
+                        <span style={{ color: "var(--muted)", fontWeight: 400 }}>
+                          {h.status}
+                          {h.submittedAt
+                            ? ` · Submitted ${new Date(h.submittedAt).toLocaleDateString()}`
+                            : ""}
+                          {` · Coding ${h.overallScore === null ? "—" : Math.round(h.overallScore)}`}
+                          {` · Interview ${h.interviewScore === null ? "—" : Math.round(h.interviewScore)}`}
+                        </span>
+                      </span>
+                      <strong>
+                        <CompetencyChip
+                          overallScore={h.competencyProfile?.overallScore ?? null}
+                          category={h.competencyProfile?.overallCategory ?? null}
+                          status={h.competencyProfile?.status ?? null}
+                        />
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p style={{ marginTop: 16 }}>
+                <Link
+                  href={`/recruiter/applications/${a.id}/evidence`}
+                  className="st-btn st-btn-outline st-btn-sm"
+                >
+                  View evidence &amp; interview breakdown
+                </Link>
+              </p>
+            </section>
+          </>
+        );
+      })()}
     </>
   );
 }

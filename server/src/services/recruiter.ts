@@ -269,6 +269,12 @@ export interface RecruiterApplicationRow {
   /** Latest `matches.score` for this candidate+job, or null when the
    * matching engine has not scored this pair (never invented). */
   match_score: string | null;
+  /** Latest computed competency profile for this candidate (Phase F):
+   *  overall score, category id (L1–L4) and profile status — all null
+   *  when no profile has been computed yet ("Not assessed"). */
+  competency_overall_score: number | null;
+  competency_category: string | null;
+  competency_status: string | null;
 }
 
 export interface RecruiterDashboardData {
@@ -332,7 +338,10 @@ export async function loadRecruiterDashboard(
     pool.query<RecruiterApplicationRow>(
       `SELECT a.id, a.status, a.created_at, j.id AS job_id, j.title AS job_title,
               c.id AS candidate_id, c.full_name AS candidate_name, c.headline AS candidate_headline,
-              m.score AS match_score
+              m.score AS match_score,
+              comp.overall_score::float AS competency_overall_score,
+              comp.overall_category AS competency_category,
+              comp.status AS competency_status
        FROM applications a
        JOIN jobs j ON j.id = a.job_id
        JOIN candidates c ON c.id = a.candidate_id
@@ -341,6 +350,12 @@ export async function loadRecruiterDashboard(
          WHERE candidate_id = a.candidate_id AND job_id = a.job_id
          ORDER BY created_at DESC LIMIT 1
        ) m ON true
+       LEFT JOIN LATERAL (
+         SELECT cr.overall_score, cr.overall_category, cr.status
+         FROM competency_results cr
+         WHERE cr.candidate_id = a.candidate_id
+         ORDER BY cr.computed_at DESC LIMIT 1
+       ) comp ON true
        WHERE j.company_id = $1 ORDER BY a.created_at DESC LIMIT 5`,
       [companyId],
     ),

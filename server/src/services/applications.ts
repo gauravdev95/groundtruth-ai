@@ -74,6 +74,16 @@ const LATEST_MATCH_SQL = `LEFT JOIN LATERAL (
     ORDER BY m.created_at DESC LIMIT 1
   ) m ON true`;
 
+/** Latest computed competency profile for the candidate, if any (Phase
+ *  F list chips). Null columns when no profile has been computed — the
+ *  UI shows "Not assessed" rather than inventing a category. */
+const LATEST_COMPETENCY_SQL = `LEFT JOIN LATERAL (
+    SELECT cr.overall_score, cr.overall_category, cr.status, cr.assessment_id, cr.computed_at
+    FROM competency_results cr
+    WHERE cr.candidate_id = a.candidate_id
+    ORDER BY cr.computed_at DESC LIMIT 1
+  ) comp ON true`;
+
 export interface ApplicationRow {
   id: string;
   status: string;
@@ -94,6 +104,14 @@ export interface ApplicationRow {
   /** Latest `matches.score` for this candidate+job, or null (see header). */
   match_score: string | null;
   match_model: string | null;
+  /** Latest computed competency profile for this candidate (Phase F):
+   *  overall score (0–100), category id (L1–L4) and profile status —
+   *  all null when no profile has been computed yet ("Not assessed"). */
+  competency_overall_score: number | null;
+  competency_category: string | null;
+  competency_status: string | null;
+  competency_assessment_id: string | null;
+  competency_computed_at: string | null;
 }
 
 const APPLICATION_COLUMNS = `
@@ -104,12 +122,18 @@ const APPLICATION_COLUMNS = `
   cand.headline AS candidate_headline, cand.location AS candidate_location,
   cand.degree AS candidate_degree, cand.branch AS candidate_branch,
   cand.graduation_year AS candidate_graduation_year,
-  m.score AS match_score, m.model AS match_model
+  m.score AS match_score, m.model AS match_model,
+  comp.overall_score::float AS competency_overall_score,
+  comp.overall_category AS competency_category,
+  comp.status AS competency_status,
+  comp.assessment_id AS competency_assessment_id,
+  comp.computed_at AS competency_computed_at
   FROM applications a
   JOIN jobs j ON j.id = a.job_id
   LEFT JOIN companies c ON c.id = j.company_id
   JOIN candidates cand ON cand.id = a.candidate_id
   ${LATEST_MATCH_SQL}
+  ${LATEST_COMPETENCY_SQL}
 `;
 
 export interface ApplyResult {
