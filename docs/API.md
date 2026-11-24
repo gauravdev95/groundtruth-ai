@@ -158,9 +158,11 @@ depth of understanding 25, relevance 15, project/code evidence 15,
 communication & clarity 15 — via `llm.ts`; mock/deterministic labelled,
 live-AI failure keeps the answer with evaluation pending and no score.
 At most ONE follow-up per interview (Partial answers only, stored in
-`interview_followups`). Legacy `POST /interviews/:id/answer` is
-insert-once (409 on re-submit) and creates no follow-ups. GitHub-based
-assessment returns 409 (no GitHub OAuth yet).
+`interview_followups`). The legacy `POST /interviews/:id/answer`
+endpoint was removed in Phase 2 (G3.6) — it was the last live caller
+of a silent deterministic fallback, and no client or script used it;
+answers are submitted only via `POST /interviews/:id/session/answer`.
+GitHub-based assessment returns 409 (no GitHub OAuth yet).
 
 Competency profile (Phase E, final profiles — same directive, local-only):
 `POST /:id/competency/compute` (candidate, owner only; optional

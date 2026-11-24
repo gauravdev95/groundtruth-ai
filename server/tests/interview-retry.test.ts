@@ -114,6 +114,7 @@ type StubMode =
   | { kind: "fail500"; failFirst: number }
   | { kind: "always500" }
   | { kind: "always429" }
+  | { kind: "always401" }
   | { kind: "invalidJson" }
   | { kind: "delay"; delayMs: number }
   | { kind: "succeed" }
@@ -165,6 +166,8 @@ async function startStub(initial: StubMode): Promise<Stub> {
         fail(500);
       } else if (m.kind === "always429") {
         fail(429);
+      } else if (m.kind === "always401") {
+        fail(401);
       } else if (m.kind === "invalidJson") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -606,6 +609,121 @@ test("F3: permanent validation error (invalid JSON) → permanently_failed after
   }
   expectApiError(err, 409);
   assert.equal((await attemptsFor(interviewId, q1)).length, 2, "rejected retry adds no attempt row");
+  const stored = await storedAnswer(q1);
+  assert.equal(stored?.answer, answer.trim());
+});
+
+// ── Phase 2, G3.5: auth-failure recovery ───────────────────────────────
+// A revoked key fails auth twice → permanently_failed. Rotating the key
+// must not leave the candidate permanently unable to retry: exactly ONE
+// additional attempt cycle is allowed after an auth permanently_failed.
+// Any further retry (or any non-auth permanently_failed) stays 409.
+
+test("phase 2 G3.5: retry after an auth permanently_failed is allowed once the key is fixed", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const stub = await startStub({ kind: "always401" });
+  const prev = setLiveEnv(stub.port);
+  t.after(() => stub.close());
+  t.after(() => restoreEnv(prev));
+
+  const begun = await beginInterview("retry-auth-recovery");
+  const { seed, interviewId, questions } = begun;
+  t.after(() => cleanupSeed({ ...seed, interviewId }));
+  const q1 = questions[0].id;
+  const answer = strongAnswer(questions[0].expected_points);
+
+  // Attempt 1 (submit): 401 → pending, auth_failed.
+  const r = await submitSessionAnswer({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+    answer,
+  });
+  assert.equal(r.outcome, "pending");
+  assert.equal(r.evaluation?.failureKind, "auth_failed", "401 must classify as auth_failed");
+  assert.equal((await attemptsFor(interviewId, q1)).length, 1);
+
+  // Attempt 2 (retry): still 401 → permanently_failed, budget spent.
+  const retried = await retryEvaluation({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+  });
+  assert.equal(retried.state, "permanently_failed", "auth failures stop after 2 total attempts");
+  assert.equal(retried.failureKind, "auth_failed");
+  assert.equal(retried.attempts, 2);
+  const attempts = await attemptsFor(interviewId, q1);
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].state, "permanently_failed");
+
+  // The key is rotated: the stub now succeeds (a fixed key). The one
+  // auth-recovery cycle must score the stored answer.
+  stub.setMode({ kind: "succeed" });
+  const recovered = await retryEvaluation({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+  });
+  assert.equal(recovered.state, "completed", "one auth-recovery cycle is allowed after permanently_failed");
+  assert.equal(recovered.idempotent, false);
+  assert.equal(recovered.attempts, 3);
+  assert.equal(recovered.score, 78, "recovery re-scores the stored answer");
+  const attemptsAfter = await attemptsFor(interviewId, q1);
+  assert.equal(attemptsAfter.length, 3, "recovery adds exactly one attempt row");
+  assert.equal(attemptsAfter[2].state, "completed");
+  const stored = await storedAnswer(q1);
+  assert.equal(stored?.answer, answer.trim(), "recovery never touches the stored answer");
+});
+
+test("phase 2 G3.5: the auth-recovery cycle is exactly one — a second revoked key ends in 409", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const stub = await startStub({ kind: "always401" });
+  const prev = setLiveEnv(stub.port);
+  t.after(() => stub.close());
+  t.after(() => restoreEnv(prev));
+
+  const begun = await beginInterview("retry-auth-once");
+  const { seed, interviewId, questions } = begun;
+  t.after(() => cleanupSeed({ ...seed, interviewId }));
+  const q1 = questions[0].id;
+  const answer = strongAnswer(questions[0].expected_points);
+
+  const r = await submitSessionAnswer({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+    answer,
+  });
+  assert.equal(r.outcome, "pending");
+  const retried = await retryEvaluation({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+  });
+  assert.equal(retried.state, "permanently_failed");
+  assert.equal(retried.attempts, 2);
+
+  // The key is still revoked: the one recovery attempt fails again.
+  const recovery = await retryEvaluation({
+    interviewId,
+    candidateId: seed.candidateId,
+    questionId: q1,
+  });
+  assert.equal(recovery.state, "permanently_failed", "the recovery cycle itself is one attempt");
+  assert.equal(recovery.failureKind, "auth_failed");
+  assert.equal(recovery.attempts, 3);
+  assert.equal((await attemptsFor(interviewId, q1)).length, 3);
+
+  // The recovery cycle is consumed: a further retry is rejected, not
+  // retried forever.
+  let err: unknown;
+  try {
+    await retryEvaluation({ interviewId, candidateId: seed.candidateId, questionId: q1 });
+  } catch (e) {
+    err = e;
+  }
+  expectApiError(err, 409);
+  assert.equal((await attemptsFor(interviewId, q1)).length, 3, "rejected retry adds no attempt row");
   const stored = await storedAnswer(q1);
   assert.equal(stored?.answer, answer.trim());
 });

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 // verified evidence), stored immutably in competency_results.
 // Service-level tests against DATABASE_URL when a Postgres is reachable,
 // SKIPPING (not failing) when there is none — the existing DB-test
-// convention (see tests/auth.db.test.ts). Migrations 000–012 must have
+// convention (see tests/auth.db.test.ts). Migrations 000–015 must have
 // been applied first (npm run migrate). No live AI is used: with no
 // AI_API_* env the LLM client runs its deterministic mock provider and
 // every record is labelled provider "mock".
@@ -336,7 +336,7 @@ test("phase E: all three sources present → Complete final profile, stored immu
   assert.equal(profile.provisionalScore, profile.overallScore);
   assert.equal(profile.provisionalCategory, profile.overallCategory);
   assert.equal(profile.statusLabel, "Complete");
-  assert.equal(profile.classificationRuleVersion, "provisional-vs-verified-v2");
+  assert.equal(profile.classificationRuleVersion, "provisional-vs-verified-v3");
   assert.equal(profile.interviewCoverage?.complete, true, "all 7 interview questions evaluated");
   assert.equal(profile.interviewCoverage?.questionsScored, 7);
   assert.equal(profile.interviewCoverage?.questionsRequired, 7);
@@ -887,5 +887,143 @@ test("phase 2 G4.4: 1-of-2-questions competency is Incomplete end to end; 6/7 in
     if (c.competencyId === "be-api-design") continue;
     assert.equal(c.status, "Assessed");
     assert.equal(c.verifiedCategory, null, "6/7 interview must not verify any competency");
+  }
+});
+
+/** A legacy SHORT stored report: only 3 original questions, all
+ *  scored — the shape a pre-Phase-C interview leaves behind. Before
+ *  the G3.2 fix this read complete:true (3 of 3) and could support a
+ *  verified category on a 3-question interview. */
+async function seedLegacyShortReport(seed: Seed): Promise<string> {
+  const interview = await pool.query(
+    `INSERT INTO interviews (candidate_id, assessment_id, interview_type, status, score)
+     VALUES ($1, $2, 'assessment', 'completed', 85) RETURNING id`,
+    [seed.candidateId, seed.assessmentId],
+  );
+  const interviewId = interview.rows[0].id as string;
+  const perQuestion = [
+    { questionId: "q1", competencyId: "be-api-design", score: 85, status: "answered" },
+    { questionId: "q2", competencyId: "be-databases", score: 85, status: "answered" },
+    { questionId: "q3", competencyId: "be-server-logic", score: 85, status: "answered" },
+  ];
+  const report = {
+    finalScore: 85,
+    competencyScores: [
+      { competencyId: "be-api-design", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-databases", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-server-logic", score: 85, questionsAnswered: 1 },
+    ],
+    perQuestion,
+    pendingEvaluations: 0,
+  };
+  await pool.query(
+    `INSERT INTO interview_reports
+       (interview_id, candidate_id, assessment_id, role_id, framework_version,
+        final_score, dimension_averages, competency_scores, report)
+     VALUES ($1, $2, $3, 'backend-developer', 'v1.0.0', 85, '{}'::jsonb, $4::jsonb, $5::jsonb)`,
+    [
+      interviewId,
+      seed.candidateId,
+      seed.assessmentId,
+      JSON.stringify(report.competencyScores),
+      JSON.stringify(report),
+    ],
+  );
+  return interviewId;
+}
+
+test("phase 2 G3.2: a legacy 3-row all-scored report reads 3 of 7, never complete, and verifies nothing", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const seed = await seedCandidate("legacy-short-report");
+  t.after(() => cleanupSeed(seed));
+  await seedChallenge(seed.assessmentId);
+  await seedEvaluation(seed.assessmentId, 85);
+  await seedEvidence(seed.candidateId, seed.assessmentId, 85);
+  const interviewId = await seedLegacyShortReport(seed);
+
+  const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
+  assert.equal(profile.status, "Incomplete", "the 3/7 interview keeps the profile provisional");
+  assert.equal(profile.verifiedCategory, null, "a 3-question interview must never verify L3/L4");
+  assert.equal(profile.interviewCoverage?.complete, false);
+  assert.equal(profile.interviewCoverage?.questionsScored, 3);
+  assert.equal(
+    profile.interviewCoverage?.questionsRequired,
+    7,
+    "required is the framework count, not the stored row count",
+  );
+  assert.equal(
+    profile.interviewCoverage?.provisionalNote,
+    "provisional — 3 of 7 questions scored",
+  );
+  assert.equal(profile.sources.interview?.id, interviewId, "the interview is still a provisional source");
+  for (const c of profile.competencies) {
+    assert.equal(c.verifiedCategory, null, "no competency verifies on a 3/7 interview");
+  }
+});
+
+/** A complete-looking 7-row report on an EXPIRED interview (migration
+ *  015 status): the report is honest, but the interview is not a
+ *  completed source, so the profile must not see it at all. */
+async function seedExpiredInterviewReport(seed: Seed): Promise<string> {
+  const interview = await pool.query(
+    `INSERT INTO interviews (candidate_id, assessment_id, interview_type, status, score)
+     VALUES ($1, $2, 'assessment', 'expired', 85) RETURNING id`,
+    [seed.candidateId, seed.assessmentId],
+  );
+  const interviewId = interview.rows[0].id as string;
+  const perQuestion = [
+    { questionId: "q1", competencyId: "be-api-design", score: 85, status: "answered" },
+    { questionId: "q2", competencyId: "be-api-design", score: 85, status: "answered" },
+    { questionId: "q3", competencyId: "be-databases", score: 85, status: "answered" },
+    { questionId: "q4", competencyId: "be-databases", score: 85, status: "answered" },
+    { questionId: "q5", competencyId: "be-server-logic", score: 85, status: "answered" },
+    { questionId: "q6", competencyId: "be-testing", score: 85, status: "answered" },
+    { questionId: "q7", competencyId: "be-system-design", score: 85, status: "answered" },
+  ];
+  const report = {
+    finalScore: 85,
+    competencyScores: [
+      { competencyId: "be-api-design", score: 85, questionsAnswered: 2 },
+      { competencyId: "be-databases", score: 85, questionsAnswered: 2 },
+      { competencyId: "be-server-logic", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-testing", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-system-design", score: 85, questionsAnswered: 1 },
+    ],
+    perQuestion,
+    pendingEvaluations: 0,
+  };
+  await pool.query(
+    `INSERT INTO interview_reports
+       (interview_id, candidate_id, assessment_id, role_id, framework_version,
+        final_score, dimension_averages, competency_scores, report)
+     VALUES ($1, $2, $3, 'backend-developer', 'v1.0.0', 85, '{}'::jsonb, $4::jsonb, $5::jsonb)`,
+    [
+      interviewId,
+      seed.candidateId,
+      seed.assessmentId,
+      JSON.stringify(report.competencyScores),
+      JSON.stringify(report),
+    ],
+  );
+  return interviewId;
+}
+
+test("phase 2 G3.7: an expired interview is not a profile source, even with a complete-looking report", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const seed = await seedCandidate("expired-interview");
+  t.after(() => cleanupSeed(seed));
+  await seedChallenge(seed.assessmentId);
+  await seedEvaluation(seed.assessmentId, 85);
+  await seedEvidence(seed.candidateId, seed.assessmentId, 85);
+  await seedExpiredInterviewReport(seed);
+
+  const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
+  assert.equal(profile.sources.interview, null, "an expired interview contributes no interview source");
+  assert.equal(profile.interviewCoverage, null);
+  assert.equal(profile.verifiedCategory, null);
+  assert.equal(profile.status, "Incomplete", "the missing interview source keeps the profile provisional");
+  for (const c of profile.competencies) {
+    assert.equal(c.interviewScore, null, "no interview score from an expired interview");
+    assert.equal(c.verifiedCategory, null);
   }
 });

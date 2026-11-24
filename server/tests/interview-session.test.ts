@@ -14,7 +14,6 @@ import { ApiError } from "../src/middleware/errorHandler";
 import {
   generateInterview,
   toPublicGenerateResult,
-  answerQuestion,
   getInterviewReport,
   loadInterviewForCandidate,
   type InterviewQuestionRow,
@@ -776,33 +775,34 @@ test("phase C: unauthorized recruiter rejected, authorized recruiter + admin all
   );
 });
 
-// ── 9. Legacy locking ───────────────────────────────────────────────────
+// ── 9. Answer locking (session flow) ─────────────────────────────────────
+// Phase 2, G3.6: the legacy single-answer endpoint (and its
+// answerQuestion service) were removed — the session flow is the only
+// submit path now. The same guarantees it used to cover (insert-once
+// locking + the DB immutability trigger) are asserted here through the
+// live session flow instead.
 
-test("phase C: legacy answer endpoint locks too — re-submit 409 and DB trigger rejects UPDATE", async (t) => {
+test("phase C: session answer locks too — re-submit 409 and DB trigger rejects UPDATE", async (t) => {
   if (await skipIfNoDb(t)) return;
-  const seed = await seedCandidate("legacy");
-  const gen = await generateInterview({
-    assessmentId: seed.assessmentId,
-    candidateId: seed.candidateId,
-  });
-  const interviewId = gen.interview.id as string;
+  const begun = await beginInterview("legacy");
+  const { seed, interviewId, questions } = begun;
   t.after(() => cleanupSeed({ ...seed, interviewId }));
 
-  const first = await answerQuestion({
+  const first = await submitSessionAnswer({
     interviewId,
     candidateId: seed.candidateId,
-    questionId: gen.questions[0].id,
-    answer: "A solid answer about the project and its architecture.",
+    questionId: questions[0].id,
+    answer: strongAnswer(questions[0]),
   });
   assert.ok(typeof first.score === "number");
-  assert.equal(first.followUp, null, "legacy endpoint creates no follow-ups");
+  assert.equal(first.followUp, null, "a Complete answer creates no follow-up");
 
   let err: unknown;
   try {
-    await answerQuestion({
+    await submitSessionAnswer({
       interviewId,
       candidateId: seed.candidateId,
-      questionId: gen.questions[0].id,
+      questionId: questions[0].id,
       answer: "A different answer.",
     });
   } catch (e) {
@@ -815,7 +815,7 @@ test("phase C: legacy answer endpoint locks too — re-submit 409 and DB trigger
   try {
     await pool.query(
       `UPDATE interview_answers SET answer = 'tampered' WHERE question_id = $1`,
-      [gen.questions[0].id],
+      [questions[0].id],
     );
   } catch (e) {
     dbErr = e;

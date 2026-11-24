@@ -91,7 +91,7 @@ test("partial-interview policy: single exported definition, complete only when a
 });
 
 test("classification rule version is stamped on every computed profile", () => {
-  assert.equal(CLASSIFICATION_RULE_VERSION, "provisional-vs-verified-v2");
+  assert.equal(CLASSIFICATION_RULE_VERSION, "provisional-vs-verified-v3");
   const result = computeCompetencyProfile(fullScores("backend-developer", 80, 60, 100));
   assert.equal(result.classificationRuleVersion, CLASSIFICATION_RULE_VERSION);
 });

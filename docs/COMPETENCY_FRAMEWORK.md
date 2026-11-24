@@ -86,7 +86,7 @@ without changing the evidence pipeline.
    qualitative review not failed. Otherwise the profile carries its
    provisional score and NO verified category. See
    `docs/SCORING_METHODOLOGY.md` §5 for the full policy
-   (`provisional-vs-verified-v2`) and the partial-interview policy.
+   (`provisional-vs-verified-v3`) and the partial-interview policy.
 
 ## Storage and lifecycle
 

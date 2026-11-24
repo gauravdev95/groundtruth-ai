@@ -71,7 +71,11 @@ generate → start (intro) → readiness gate → Q1 … Q7 → finish → repor
 - If the session total expires, the session finalises with the answers
   collected so far; there is **no resume after expiry** (a product
   decision recorded in Phase C — confirm with Gaurav if a different
-  policy is wanted).
+  policy is wanted). The expired interview is stored as
+  `interviews.status = 'expired'` (migration 015) — never rewritten
+  to `'completed'` — and the immutable report is still persisted, so
+  an expired 3/7 interview can never pose as a completed interview
+  source for the competency profile (Phase 2, G3.7).
 - Timers are stored in `interview_sessions` (`started_at`,
   `expires_at`, current-question `shown_at` / `deadline_at`).
 
@@ -97,6 +101,13 @@ generate → start (intro) → readiness gate → Q1 … Q7 → finish → repor
   `interview_answers`, and the follow-up is nested under its original
   question in the report (`perQuestion` stays length 7).
 - The follow-up question text itself never reveals the expected answer.
+- **Follow-up score supersedes (Phase 2, G3.3 ruling):** a follow-up
+  re-tests the same competency point the original answer was weak on,
+  so the follow-up's score IS the question's effective score in the
+  report and in the profile. The original answer and its own score
+  are not discarded — they stay stored (immutable answer row) and
+  visible in the report as `originalAnswer` / `originalScore` next
+  to the follow-up's score.
 
 ## Explain Again
 
@@ -200,6 +211,12 @@ blend (`S = C×0.50 + I×0.30 + E×0.20`), bands and safeguards are in
   `permanently_failed`), idempotent once completed, 409 on duplicates.
   The same retry covers follow-up evaluations (F5, migration 014
   adds the `auth_failed` failure kind for provider 401/403).
+  **Auth recovery (Phase 2, G3.5):** a `permanently_failed` evaluation
+  is terminal — except when the failure kind is `auth_failed`. A
+  revoked key fails auth twice and then blocks retries, but once the
+  key is rotated the candidate (or an admin) gets exactly ONE
+  additional attempt cycle for that question; after that cycle the
+  budget is spent and further retries are 409 again.
 - **Question generation failure:** if generation fails, no interview
   is created (no partial question set is ever served).
 
@@ -221,7 +238,7 @@ asserting the generate response contains no question text,
 
 ## Ownership and access
 
-- Candidate endpoints (`/session`, `/answer`, `/ready`, `/explain-again`)
+- Candidate endpoints (`/session`, `/session/answer`, `/ready`, `/explain-again`)
   require the candidate role **and** ownership of the assessment's
   interview; another candidate gets 404 (existence not leaked), a
   recruiter gets 403, anonymous gets 401.

@@ -2,7 +2,9 @@
 
 **Date:** 24 November 2026 (competency directive, Phases B–G; Phase 2
 classification tightening, 24 November 2026 — rule
-`provisional-vs-verified-v2`).
+`provisional-vs-verified-v3`; v3 enforces the required-question count
+as the framework constant 7 when coverage is read from a stored
+report, so a legacy short report can no longer read complete).
 **Framework version:** `v1.0.0`. **Spec:** `docs/COMPETENCY_SPEC.md`.
 **Framework:** `docs/COMPETENCY_FRAMEWORK.md`. **Interview:**
 `docs/AI_INTERVIEW.md`.
@@ -143,7 +145,7 @@ hold. A provisional L3 is never shown as a verified "Job Ready".
 
 ## 5. Safeguards
 
-### Provisional vs verified classification (rule `provisional-vs-verified-v2`)
+### Provisional vs verified classification (rule `provisional-vs-verified-v3`)
 
 Every computed profile carries both a provisional figure and (only
 when earned) a verified category:
@@ -160,6 +162,9 @@ when earned) a verified category:
      above the framework's practical minimum (40 in v1.0.0).
   3. **Interview complete** — per the partial-interview policy below,
      every required original question has a scored evaluation.
+     Required means the framework count (7): a stored report with
+     fewer than 7 rows, however many of them are scored, is
+     incomplete (v3).
   4. **A score exists** — `Not Assessed` (no source at all) is null,
      never 0.
   5. **Qualitative review passed (v2)** — the coding evaluation's
@@ -219,11 +224,28 @@ its own copy:
   scored — a scored question is a fact, not a projection.
 - **A final interview score exists only when every required original
   question is evaluated** (7 in framework v1 — the pre-generated
-  questions; follow-ups re-test a weak point and never stand in for an
-  original). A mean over the questions scored so far is provisional
-  only.
+  questions). A follow-up re-tests the weak point of one original
+  question, and its score SUPERSEDES the original's score for that
+  question (Phase 2, G3.3 ruling) — but the follow-up never adds a
+  question to the count, and the original answer and score stay
+  stored and visible in the report next to the follow-up's. A mean
+  over the questions scored so far is provisional only.
+- **The required count is the framework constant (7), not the stored
+  row count** (v3): when coverage is read from a stored report, a
+  legacy report with fewer than 7 rows reads incomplete even when
+  every one of its rows is scored.
 - **A provisional interview score is shown only with its coverage
-  stated**, e.g. "provisional — 6 of 7 questions scored".
+  stated**, e.g. "provisional — 6 of 7 questions scored". The finished
+  report carries the completeness contract itself
+  (`interviewComplete`, `provisionalNote`, `questionsScored`,
+  `questionsRequired`) — computed from the same per-question data
+  through this one definition.
+- **Unanswered is not pending:** a question that was never answered
+  carries evaluation state `unanswered` and is counted in
+  `unansweredCount`, separately from `pendingEvaluations` (answers
+  awaiting an evaluation). The true unscored count is the two
+  together; the profile recomputes both from the report's
+  per-question statuses rather than trusting a stored number.
 - **Final classification requires all mandatory conditions** (§5
   above) — a partial interview blocks the verified category even when
   the provisional blend is high.
@@ -310,7 +332,7 @@ Stored in `competency_results`:
 |---|---|
 | `result` (JSONB) | Full profile: per-competency scores + weights, C/I/E breakdown, strengths, improvement areas, status, provisional score, provisional/verified categories, interview coverage. |
 | `framework_version` | Framework the profile was computed against (v1.0.0). |
-| `classificationRuleVersion` | Classification rule that produced the profile (`provisional-vs-verified-v2`); a historical profile keeps the rule that produced it. |
+| `classificationRuleVersion` | Classification rule that produced the profile (`provisional-vs-verified-v3`); a historical profile keeps the rule that produced it. |
 | `practicalMinimumFailures` | Competencies whose coding score is below the practical minimum, including score-null ones (v2) — see §5. |
 | `qualitativeMethod` | Evaluation basis of the coding evaluation (`live-ai` / `deterministic-heuristic` / `failed` / null); `failed` blocks verification (v2). |
 | `overall_category` | The VERIFIED category only (null unless verified) — never a provisional band. |
