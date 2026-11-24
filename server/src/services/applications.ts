@@ -76,9 +76,27 @@ const LATEST_MATCH_SQL = `LEFT JOIN LATERAL (
 
 /** Latest computed competency profile for the candidate, if any (Phase
  *  F list chips). Null columns when no profile has been computed — the
- *  UI shows "Not assessed" rather than inventing a category. */
+ *  UI shows "Not assessed" rather than inventing a category.
+ *
+ *  Phase 2 (G1.1/G1.3): the category is the VERIFIED category only.
+ *  It is derived in SQL, mirroring rowToStoredProfile()
+ *  (services/competencyProfile.ts) — the stored column is trusted as
+ *  verified ONLY for a Complete profile whose stored interview
+ *  coverage (where present) is complete; every other row yields NULL
+ *  here, and its stored band is returned as the PROVISIONAL category
+ *  instead. The stored interview-coverage note is returned too, so a
+ *  provisional score is never shown without its coverage note
+ *  (PARTIAL_INTERVIEW_POLICY). */
 const LATEST_COMPETENCY_SQL = `LEFT JOIN LATERAL (
-    SELECT cr.overall_score, cr.overall_category, cr.status, cr.assessment_id, cr.computed_at
+    SELECT cr.overall_score,
+           CASE WHEN cr.status = 'Complete'
+                     AND COALESCE((cr.result->'profile'->'interviewCoverage'->>'complete')::boolean, true)
+                THEN cr.overall_category ELSE NULL END AS overall_category,
+           cr.status,
+           COALESCE(cr.result->'profile'->>'provisionalCategory', cr.overall_category) AS provisional_category,
+           COALESCE(cr.result->'profile'->>'classificationRuleVersion', 'pre-provisional-vs-verified (overallCategory was provisional)') AS classification_rule_version,
+           cr.result->'profile'->'interviewCoverage'->>'provisionalNote' AS provisional_note,
+           cr.assessment_id, cr.computed_at
     FROM competency_results cr
     WHERE cr.candidate_id = a.candidate_id
     ORDER BY cr.computed_at DESC LIMIT 1
@@ -105,11 +123,19 @@ export interface ApplicationRow {
   match_score: string | null;
   match_model: string | null;
   /** Latest computed competency profile for this candidate (Phase F):
-   *  overall score (0–100), category id (L1–L4) and profile status —
-   *  all null when no profile has been computed yet ("Not assessed"). */
+   *  overall score (0–100), VERIFIED category id (L1–L4, null unless
+   *  verified — see LATEST_COMPETENCY_SQL) and profile status — all
+   *  null when no profile has been computed yet ("Not assessed").
+   *  `competency_provisional_category` is the provisional band (the
+   *  stored band for legacy rows); `competency_provisional_note` is
+   *  the stored interview-coverage note, present whenever the
+   *  provisional score is shown for a partial interview. */
   competency_overall_score: number | null;
   competency_category: string | null;
   competency_status: string | null;
+  competency_provisional_category: string | null;
+  competency_classification_rule_version: string | null;
+  competency_provisional_note: string | null;
   competency_assessment_id: string | null;
   competency_computed_at: string | null;
 }
@@ -126,6 +152,9 @@ const APPLICATION_COLUMNS = `
   comp.overall_score::float AS competency_overall_score,
   comp.overall_category AS competency_category,
   comp.status AS competency_status,
+  comp.provisional_category AS competency_provisional_category,
+  comp.classification_rule_version AS competency_classification_rule_version,
+  comp.provisional_note AS competency_provisional_note,
   comp.assessment_id AS competency_assessment_id,
   comp.computed_at AS competency_computed_at
   FROM applications a

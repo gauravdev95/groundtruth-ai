@@ -270,11 +270,18 @@ export interface RecruiterApplicationRow {
    * matching engine has not scored this pair (never invented). */
   match_score: string | null;
   /** Latest computed competency profile for this candidate (Phase F):
-   *  overall score, category id (L1–L4) and profile status — all null
-   *  when no profile has been computed yet ("Not assessed"). */
+   *  overall score, VERIFIED category id (L1–L4, null unless verified
+   *  — same derivation as applications.ts LATEST_COMPETENCY_SQL) and
+   *  profile status — all null when no profile has been computed yet
+   *  ("Not assessed"). `competency_provisional_category` is the
+   *  provisional band; `competency_provisional_note` is the stored
+   *  interview-coverage note for a partial interview. */
   competency_overall_score: number | null;
   competency_category: string | null;
   competency_status: string | null;
+  competency_provisional_category: string | null;
+  competency_classification_rule_version: string | null;
+  competency_provisional_note: string | null;
 }
 
 export interface RecruiterDashboardData {
@@ -341,7 +348,10 @@ export async function loadRecruiterDashboard(
               m.score AS match_score,
               comp.overall_score::float AS competency_overall_score,
               comp.overall_category AS competency_category,
-              comp.status AS competency_status
+              comp.status AS competency_status,
+              comp.provisional_category AS competency_provisional_category,
+              comp.classification_rule_version AS competency_classification_rule_version,
+              comp.provisional_note AS competency_provisional_note
        FROM applications a
        JOIN jobs j ON j.id = a.job_id
        JOIN candidates c ON c.id = a.candidate_id
@@ -351,7 +361,14 @@ export async function loadRecruiterDashboard(
          ORDER BY created_at DESC LIMIT 1
        ) m ON true
        LEFT JOIN LATERAL (
-         SELECT cr.overall_score, cr.overall_category, cr.status
+         SELECT cr.overall_score,
+                CASE WHEN cr.status = 'Complete'
+                          AND COALESCE((cr.result->'profile'->'interviewCoverage'->>'complete')::boolean, true)
+                     THEN cr.overall_category ELSE NULL END AS overall_category,
+                cr.status,
+                COALESCE(cr.result->'profile'->>'provisionalCategory', cr.overall_category) AS provisional_category,
+                COALESCE(cr.result->'profile'->>'classificationRuleVersion', 'pre-provisional-vs-verified (overallCategory was provisional)') AS classification_rule_version,
+                cr.result->'profile'->'interviewCoverage'->>'provisionalNote' AS provisional_note
          FROM competency_results cr
          WHERE cr.candidate_id = a.candidate_id
          ORDER BY cr.computed_at DESC LIMIT 1

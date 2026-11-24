@@ -48,7 +48,7 @@ import type { RoleCompetency } from "../config/competencyFramework";
 // explicit `isFinal` flag: only Complete and Practical Threshold Not Met
 // are final; Incomplete / Insufficient Evidence profiles are
 // provisional drafts. Provisional vs verified (classification rule
-// `provisional-vs-verified-v1`, see competencyScoringService): a draft
+// `provisional-vs-verified-v2`, see competencyScoringService): a draft
 // carries a PROVISIONAL score/category only — `verifiedCategory` is
 // null until every mandatory condition holds (all sources complete,
 // minimum evidence per competency, practical coding minimum met, and
@@ -120,6 +120,20 @@ export interface StoredCompetencyProfile {
   competencies: CompetencyProfileResult["competencies"];
   evidenceCoveragePercent: number;
   confidence: CompetencyProfileResult["confidence"];
+  /**
+   * Competencies whose coding score is below the practical minimum,
+   * INCLUDING score-null ones (v2, G4.2 — see
+   * CompetencyProfileResult.practicalMinimumFailures). Empty for
+   * profiles computed before this field existed.
+   */
+  practicalMinimumFailures: CompetencyProfileResult["practicalMinimumFailures"];
+  /**
+   * Evaluation basis of the coding evaluation (v2, G2.4): the
+   * qualitative review method, so a failed leg is visible on the
+   * profile. Null for profiles computed before this field existed
+   * and when there is no evaluation.
+   */
+  qualitativeMethod: string | null;
   strengths: string[];
   improvementAreas: string[];
   evidenceReferences: CompetencyEvidenceReference[];
@@ -216,6 +230,11 @@ interface CollectedSources {
     id: string;
     overallScore: number | null;
     corpus: string;
+    /** Qualitative review method ("live-ai" |
+     *  "deterministic-heuristic" | "failed"); "failed" blocks
+     *  verification (v2, G2.4). */
+    qualitativeMethod: string | null;
+    humanReviewRecommended: boolean;
   } | null;
   interview: {
     id: string;
@@ -229,6 +248,14 @@ interface CollectedSources {
      * cannot support a verified category.
      */
     coverage: InterviewCoverage | null;
+    /**
+     * Per-competency question coverage (v2, G4.4): for each
+     * competency id, how many of its required original questions
+     * have a scored evaluation. A competency's interview score is
+     * a mean over its scored questions only — it counts toward
+     * "Assessed" only when all of them are scored.
+     */
+    competencyCoverage: Map<string, { questionsScored: number; questionsRequired: number }>;
   } | null;
   /** Evidence items per competency id. */
   evidenceByCompetency: Map<string, EvidenceItem[]>;
@@ -268,6 +295,10 @@ async function collectSources(
       id: evaluation.id,
       overallScore: evaluation.overallScore,
       corpus,
+      // Evaluation basis (v2, G2.4): a failed qualitative review
+      // blocks verification and is fingerprinted with the inputs.
+      qualitativeMethod: evaluation.qualitativeMethod ?? null,
+      humanReviewRecommended: evaluation.humanReviewRecommended ?? false,
     };
   }
 
@@ -311,7 +342,7 @@ async function collectSources(
       // its coverage. A report without per-question detail leaves the
       // interview unverified (coverage null).
       const perQuestion = (report?.perQuestion as
-        | { score?: unknown; status?: unknown }[]
+        | { score?: unknown; status?: unknown; competencyId?: unknown }[]
         | undefined) ?? null;
       const coverage: InterviewCoverage | null = perQuestion
         ? {
@@ -325,6 +356,27 @@ async function collectSources(
                 : perQuestion.filter((q) => q && q.status === "pending_evaluation").length,
           }
         : null;
+      // Per-competency question coverage (v2, G4.4): required =
+      // original questions targeting the competency; scored = those
+      // with a scored evaluation. Follow-ups are nested inside
+      // their original question and never counted separately.
+      const competencyCoverage = new Map<
+        string,
+        { questionsScored: number; questionsRequired: number }
+      >();
+      if (perQuestion) {
+        for (const q of perQuestion) {
+          const cid = q && typeof q.competencyId === "string" ? q.competencyId : null;
+          if (!cid) continue;
+          const entry = competencyCoverage.get(cid) ?? {
+            questionsScored: 0,
+            questionsRequired: 0,
+          };
+          entry.questionsRequired += 1;
+          if (typeof q.score === "number") entry.questionsScored += 1;
+          competencyCoverage.set(cid, entry);
+        }
+      }
       interviewSource = {
         id: interviewId,
         finalScore:
@@ -338,6 +390,7 @@ async function collectSources(
           ((report?.roleId as string | undefined) ?? null),
         competencyScores,
         coverage,
+        competencyCoverage,
       };
     }
   }
@@ -503,9 +556,25 @@ function rowToStoredProfile(row: Record<string, unknown>): StoredCompetencyProfi
   const legacy = profile as unknown as Partial<CompetencyProfileResult>;
   const storedColumnCategory = (row.overall_category as string | null) ?? null;
   const hasVerifiedField = typeof legacy.verifiedCategory !== "undefined";
+  // v2 (G2.2): a legacy Complete row is trusted as verified ONLY
+  // when its stored interview coverage (where present) is complete.
+  // The pre-v1 "Complete" definition predates
+  // PARTIAL_INTERVIEW_POLICY, so a legacy row whose stored coverage
+  // says the interview was partial is demoted: no verified category
+  // (its stored band stays the provisional one). When no coverage
+  // data exists at all the legacy trust is kept — an accepted
+  // limitation, documented in docs/SCORING_METHODOLOGY.md §5 — since
+  // there is nothing to re-check against.
+  const legacyCoverage = (profile as unknown as {
+    interviewCoverage?: { complete?: unknown } | null;
+  }).interviewCoverage;
+  const legacyCoverageComplete =
+    legacyCoverage && typeof legacyCoverage.complete === "boolean"
+      ? (legacyCoverage.complete as boolean)
+      : null;
   const verifiedCategory = hasVerifiedField
     ? (profile.verifiedCategory as string | null)
-    : status === "Complete"
+    : status === "Complete" && legacyCoverageComplete !== false
       ? storedColumnCategory
       : null;
   const verifiedCategoryLabel = hasVerifiedField
@@ -554,6 +623,10 @@ function rowToStoredProfile(row: Record<string, unknown>): StoredCompetencyProfi
     competencies: profile.competencies,
     evidenceCoveragePercent: profile.evidenceCoveragePercent,
     confidence: profile.confidence,
+    practicalMinimumFailures:
+      (profile.practicalMinimumFailures as StoredCompetencyProfile["practicalMinimumFailures"]) ?? [],
+    qualitativeMethod:
+      (profile.qualitativeMethod as string | null | undefined) ?? null,
     strengths: (result.strengths as string[]) ?? [],
     improvementAreas: (result.improvementAreas as string[]) ?? [],
     evidenceReferences: (result.evidenceReferences as CompetencyEvidenceReference[]) ?? [],
@@ -650,6 +723,13 @@ export async function computeCompetencyProfileForAssessment(
       evidenceScore,
       codingEvidenceIds,
       evidenceIds: items.map((i) => i.id),
+      // Per-competency interview coverage (v2, G4.4): the interview
+      // score counts toward "Assessed" only when every question
+      // targeting this competency was scored.
+      interviewQuestionsScored:
+        sources.interview?.competencyCoverage.get(comp.id)?.questionsScored ?? null,
+      interviewQuestionsRequired:
+        sources.interview?.competencyCoverage.get(comp.id)?.questionsRequired ?? null,
     };
   });
 
@@ -661,6 +741,9 @@ export async function computeCompetencyProfileForAssessment(
     // policy definition lives in competencyScoringService; this is its
     // one production input (question coverage from the stored report).
     interviewCoverage: sources.interview?.coverage ?? null,
+    // Evaluation basis (v2, G2.4): a failed qualitative review blocks
+    // verification; the basis is recorded on the profile.
+    qualitativeMethod: sources.evaluation?.qualitativeMethod ?? null,
   });
   const { strengths, improvementAreas } = deriveStrengthsAndImprovements(result);
   const evidenceReferences: CompetencyEvidenceReference[] = role.competencies.map(
@@ -694,7 +777,16 @@ export async function computeCompetencyProfileForAssessment(
         frameworkVersion,
         roleId,
         evaluation: sources.evaluation
-          ? { id: sources.evaluation.id, overallScore: sources.evaluation.overallScore }
+          ? {
+              id: sources.evaluation.id,
+              overallScore: sources.evaluation.overallScore,
+              // Evaluation basis (v2, G2.4): the qualitative method
+              // gates the verified category, so it is part of the
+              // fingerprint — a profile cannot silently keep a
+              // verified category after its evaluation basis changed.
+              qualitativeMethod: sources.evaluation.qualitativeMethod,
+              humanReviewRecommended: sources.evaluation.humanReviewRecommended,
+            }
           : null,
         interview: sources.interview
           ? {
@@ -705,6 +797,11 @@ export async function computeCompetencyProfileForAssessment(
               // inputs fingerprint, so a profile cannot silently keep a
               // verified category after its interview coverage changed.
               coverage: sources.interview.coverage,
+              // Per-competency coverage gates the per-competency
+              // verified category (v2, G4.4) — fingerprinted too.
+              competencyCoverage: [...sources.interview.competencyCoverage.entries()]
+                .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+                .map(([competencyId, c]) => ({ competencyId, ...c })),
             }
           : null,
         evidence: role.competencies.map((comp) => ({
@@ -720,6 +817,8 @@ export async function computeCompetencyProfileForAssessment(
           evidenceScore: i.evidenceScore,
           codingEvidenceIds: i.codingEvidenceIds,
           evidenceIds: i.evidenceIds,
+          interviewQuestionsScored: i.interviewQuestionsScored ?? null,
+          interviewQuestionsRequired: i.interviewQuestionsRequired ?? null,
         })),
       }),
     )

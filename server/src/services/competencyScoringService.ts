@@ -24,16 +24,18 @@
 //     No Date.now(), no randomness, no LLM in this module.
 //
 // PROVISIONAL vs VERIFIED (classification rule
-// `provisional-vs-verified-v1`, see CLASSIFICATION_RULE_VERSION):
+// `provisional-vs-verified-v2`, see CLASSIFICATION_RULE_VERSION):
 //   - `provisionalScore` / `provisionalCategory` are ALWAYS computable
 //     from the sources that are present (renormalised, labelled as
 //     provisional). They are a working figure, never a verified result.
 //   - `verifiedCategory` is null UNLESS every mandatory condition holds
 //     (see evaluateVerifiedCategory): all sources complete, every
 //     competency meets its minimum evidence, the practical coding
-//     minimum is met, and the interview is complete per
-//     PARTIAL_INTERVIEW_POLICY. A renormalised number must never be
-//     presented as a verified L3/L4 category — the live E2E profile
+//     minimum is met, the interview is complete per
+//     PARTIAL_INTERVIEW_POLICY, every competency's own interview
+//     questions are all scored, and the coding evaluation's
+//     qualitative review did not fail. A renormalised number must never
+//     be presented as a verified L3/L4 category — the live E2E profile
 //     once showed overall 64.29 + L3 (Job Ready) + "Insufficient
 //     Evidence" + low confidence + a null interview component, all at
 //     once. That combination is now impossible: a non-verified profile
@@ -41,6 +43,14 @@
 //   - `overallScore` / `overallCategory` are kept for compatibility:
 //     overallScore IS the provisional score; overallCategory IS the
 //     verified category (null unless verified).
+//   - v2 (Phase 2, 24 Nov 2026) tightened v1 in four ways: the
+//     per-competency verified category is gated on the interview being
+//     complete AND on that competency's own questions all being scored;
+//     a failed qualitative review blocks verification; the evidence
+//     composition the framework describes (one coding item + one
+//     non-coding item) is enforced when item types are known; and
+//     confidence is low for any non-Complete profile below 100%
+//     coverage. See docs/SCORING_METHODOLOGY.md §5.
 
 import {
   COMPETENCY_FRAMEWORK_V1,
@@ -78,7 +88,7 @@ export type EvidenceSource = "coding" | "interview" | "evidence";
  * produced it and a rule change can never silently rewrite an old
  * result. Bump when the verified-category conditions change.
  */
-export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v1";
+export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v2";
 
 // ── Partial-interview policy (SINGLE definition) ──────────────────────────
 // Every surface that talks about interview completeness — the candidate
@@ -179,6 +189,11 @@ export interface VerifiedCategoryConditions {
   interviewComplete: boolean;
   /** A provisional score exists to classify (never a zero in disguise). */
   hasScore: boolean;
+  /** The coding evaluation's qualitative review did not fail (v2):
+   *  a review that failed leaves the overall renormalised over the
+   *  verified dimensions only, so it cannot support a verified
+   *  category — a human must review the evaluation first. */
+  qualitativeReviewPassed: boolean;
 }
 
 /**
@@ -196,6 +211,7 @@ export function evaluateVerifiedCategory(
   if (!conditions.sourcesComplete) return null;
   if (!conditions.practicalMinimumMet) return null;
   if (!conditions.interviewComplete) return null;
+  if (!conditions.qualitativeReviewPassed) return null;
   return provisionalCategory;
 }
 
@@ -242,6 +258,18 @@ export interface CompetencyEvidenceInput {
    * are also supplied, the unique-id count wins (ids are authoritative).
    */
   evidenceCount?: number;
+  /**
+   * Per-competency interview coverage (v2, G4.4): how many of the
+   * interview questions targeting THIS competency have a scored
+   * evaluation. From the stored interview report's per-question rows.
+   * When both are supplied, the interview score counts toward
+   * "Assessed" only when every one of the competency's questions is
+   * scored — a mean over 1 of 2 questions is provisional, not an
+   * assessed interview leg. When absent, coverage is unknown and only
+   * the profile-level interview gate applies.
+   */
+  interviewQuestionsScored?: number | null;
+  interviewQuestionsRequired?: number | null;
 }
 
 export interface CompetencyProfileInput {
@@ -261,6 +289,16 @@ export interface CompetencyProfileInput {
    * only when no interview exists at all.
    */
   interviewCoverage?: InterviewCoverage | null;
+  /**
+   * Evaluation basis of the coding evaluation (v2, G2.4): the
+   * qualitative review method recorded by the evaluation service
+   * ("live-ai" | "deterministic-heuristic" | "failed" | null when
+   * there is no evaluation). "failed" blocks verification — the
+   * overall is then renormalised over the verified dimensions only
+   * and a human must review the evaluation first. Any other value
+   * (including null) does not block.
+   */
+  qualitativeMethod?: string | null;
 }
 
 export interface CompetencyScoreResult {
@@ -280,9 +318,12 @@ export interface CompetencyScoreResult {
   categoryLabel: string | null;
   /**
    * VERIFIED category: non-null only when this competency is fully
-   * Assessed AND the practical minimum is met. Null for Incomplete /
-   * Insufficient Evidence / Not Assessed, however high the provisional
-   * score is.
+   * Assessed AND the practical minimum is met AND the interview is
+   * complete per PARTIAL_INTERVIEW_POLICY (v2: profile-level
+   * completeness AND every one of this competency's own interview
+   * questions scored) AND the coding evaluation's qualitative review
+   * did not fail. Null for Incomplete / Insufficient Evidence /
+   * Not Assessed, however high the provisional score is.
    */
   verifiedCategory: ProficiencyCategoryId | null;
   verifiedCategoryLabel: string | null;
@@ -291,6 +332,11 @@ export interface CompetencyScoreResult {
   evidenceProvided: number;
   evidenceRequired: number;
   evidenceCoveragePercent: number;
+  /** Per-competency interview coverage (v2, G4.4): questions targeting
+   *  this competency with a scored evaluation / required. Null when
+   *  the interview score is absent or no coverage was supplied. */
+  interviewQuestionsScored: number | null;
+  interviewQuestionsRequired: number | null;
   /** Ids that appeared in BOTH coding and evidence lists (counted once). */
   dedupedEvidenceIds: string[];
   sourcesPresent: EvidenceSource[];
@@ -359,6 +405,29 @@ export interface CompetencyProfileResult {
   /** % of the role's competencies with a computed score. */
   evidenceCoveragePercent: number;
   confidence: ConfidenceLevel;
+  /**
+   * Competencies whose coding score is below the practical minimum
+   * (v2, G4.2) — INCLUDING score-null competencies (Insufficient
+   * Evidence / Not Assessed), whose coding score is invisible in the
+   * component average: component scores average only over
+   * competencies with a computed score, so a below-minimum coding
+   * score on a score-null competency vanishes from the average with
+   * no trace unless listed here. Empty when no coding score is below
+   * the minimum.
+   */
+  practicalMinimumFailures: {
+    competencyId: string;
+    competencyName: string;
+    codingScore: number;
+  }[];
+  /**
+   * Evaluation basis of the coding evaluation (v2, G2.4): the
+   * qualitative review method ("live-ai" |
+   * "deterministic-heuristic" | "failed" | null when there is no
+   * evaluation). Recorded so a failed qualitative leg is visible on
+   * the profile, not just in the evaluation row.
+   */
+  qualitativeMethod: string | null;
   frameworkSnapshot: FrameworkSnapshot;
   notes: string[];
 }
@@ -582,6 +651,15 @@ function scoreCompetency(
   input: CompetencyEvidenceInput | undefined,
   fw: CompetencyFramework,
   practicalMinimum: number,
+  opts: {
+    /** Profile-level interview completeness (PARTIAL_INTERVIEW_POLICY).
+     *  A 6/7 interview nulls every per-competency verified category
+     *  (v2, G2.1), however high the competency scores. */
+    interviewComplete?: boolean;
+    /** True when the coding evaluation's qualitative review failed
+     *  (v2, G2.4): no per-competency verified category either. */
+    qualitativeFailed?: boolean;
+  } = {},
 ): CompetencyScoreResult {
   const base: Omit<
     CompetencyScoreResult,
@@ -596,12 +674,15 @@ function scoreCompetency(
     evidenceProvided: 0,
     evidenceRequired: def.minEvidence,
     evidenceCoveragePercent: 0,
+    interviewQuestionsScored: null,
+    interviewQuestionsRequired: null,
     dedupedEvidenceIds: [],
     sourcesPresent: [],
     sourcesMissing: ["coding", "interview", "evidence"],
     practicalMinimumMet: true,
     // Verified category defaults to null; only the fully-Assessed
-    // return below may set it (status Assessed + minimum met).
+    // return below may set it (status Assessed + minimum met +
+    // interview complete + qualitative review passed).
     verifiedCategory: null,
     verifiedCategoryLabel: null,
   };
@@ -663,6 +744,29 @@ function scoreCompetency(
     );
   }
 
+  // Per-competency interview coverage (v2, G4.4): the interview score
+  // for THIS competency is a mean over its scored questions only, so
+  // it counts toward "Assessed" only when every question targeting
+  // this competency was scored. Coverage unknown (fields absent)
+  // leaves the status decision to the profile-level interview gate;
+  // coverage known-incomplete makes the competency Incomplete.
+  const interviewQuestionsRequired =
+    input.interviewQuestionsRequired ?? null;
+  const interviewQuestionsScored = input.interviewQuestionsScored ?? null;
+  const interviewCoverageKnown =
+    interview !== null &&
+    interviewQuestionsRequired !== null &&
+    interviewQuestionsScored !== null;
+  const interviewCoverageComplete: boolean | null = !interviewCoverageKnown
+    ? null
+    : interviewQuestionsRequired > 0 &&
+      interviewQuestionsScored >= interviewQuestionsRequired;
+  if (interviewCoverageComplete === false) {
+    notes.push(
+      `Interview evidence for "${def.name}" is partial: ${interviewQuestionsScored} of ${interviewQuestionsRequired} interview question(s) scored; the interview score is provisional and does not make this competency Assessed.`,
+    );
+  }
+
   // No source at all -> Not Assessed. Never a zero.
   if (sourcesPresent.length === 0) {
     return {
@@ -672,6 +776,8 @@ function scoreCompetency(
       evidenceScore: evidence,
       evidenceProvided,
       evidenceCoveragePercent: coverage,
+      interviewQuestionsScored,
+      interviewQuestionsRequired,
       dedupedEvidenceIds: deduped,
       sourcesPresent,
       sourcesMissing,
@@ -694,6 +800,8 @@ function scoreCompetency(
       evidenceScore: evidence,
       evidenceProvided,
       evidenceCoveragePercent: coverage,
+      interviewQuestionsScored,
+      interviewQuestionsRequired,
       dedupedEvidenceIds: deduped,
       sourcesPresent,
       sourcesMissing,
@@ -709,6 +817,45 @@ function scoreCompetency(
     };
   }
 
+  // Evidence composition (v2, G4.1): the framework describes the
+  // minimum as "one coding task and one project or interview answer"
+  // — a bare count is not the rule. When the item types are known
+  // (evidence ids supplied), enforce it: at least one coding-sourced
+  // item AND at least one non-coding item. A competency evidenced by
+  // coding items alone (or non-coding items alone) is Insufficient
+  // Evidence, score null, however many items it has. When no ids are
+  // supplied at all the composition cannot be checked and the
+  // count-only rule applies (documented in
+  // docs/SCORING_METHODOLOGY.md §5).
+  if (hasIds) {
+    const hasCodingItem = codingIds.length > 0;
+    const hasNonCodingItem = evidenceIds.some((id) => !codingIds.includes(id));
+    if (!hasCodingItem || !hasNonCodingItem) {
+      return {
+        ...base,
+        codingScore: coding,
+        interviewScore: interview,
+        evidenceScore: evidence,
+        evidenceProvided,
+        evidenceCoveragePercent: coverage,
+        interviewQuestionsScored,
+        interviewQuestionsRequired,
+        dedupedEvidenceIds: deduped,
+        sourcesPresent,
+        sourcesMissing,
+        practicalMinimumMet,
+        score: null,
+        category: null,
+        categoryLabel: null,
+        status: "Insufficient Evidence",
+        notes: [
+          ...notes,
+          `"${def.name}" needs at least ${def.minEvidence} distinct evidence items of more than one kind: one coding-task item and one project / interview / verification item; only ${hasCodingItem ? "coding-task" : "non-coding"} item(s) supplied.`,
+        ],
+      };
+    }
+  }
+
   const w = fw.componentWeights;
   const score = blendSources([
     ...(coding !== null ? [{ source: "coding" as const, score: coding, weight: w.coding }] : []),
@@ -720,13 +867,26 @@ function scoreCompetency(
   // blendSources returns non-null here (sourcesPresent is non-empty).
   // `category` is the PROVISIONAL category of this renormalised score.
   // The verified category exists only for a fully-Assessed competency
-  // whose practical minimum is met — anything else is provisional.
+  // whose practical minimum is met, whose interview is complete
+  // (profile-level AND this competency's own questions all scored),
+  // and whose coding evaluation's qualitative review did not fail —
+  // anything else is provisional.
   const category = categoryForScore(score as number, fw);
+  // "Assessed" needs all three sources present AND — when the
+  // per-competency interview coverage is known — every question
+  // targeting this competency scored (v2, G4.4). A 1-of-2-questions
+  // interview mean is a provisional score, not an assessed leg.
+  const interviewFullyScored = interviewCoverageComplete !== false;
   const status: CompetencyStatus =
-    sourcesMissing.length === 0 ? "Assessed" : "Incomplete";
+    sourcesMissing.length === 0 && interviewFullyScored ? "Assessed" : "Incomplete";
   const verifiedCategory =
-    status === "Assessed" && practicalMinimumMet ? category : null;
-  if (status === "Incomplete") {
+    status === "Assessed" &&
+    practicalMinimumMet &&
+    opts.interviewComplete === true &&
+    opts.qualitativeFailed !== true
+      ? category
+      : null;
+  if (status === "Incomplete" && sourcesMissing.length > 0) {
     notes.push(
       `Partial evidence: missing ${sourcesMissing.join(", ")} source(s); score is computed over the present source(s) only.`,
     );
@@ -738,6 +898,8 @@ function scoreCompetency(
     evidenceScore: evidence,
     evidenceProvided,
     evidenceCoveragePercent: coverage,
+    interviewQuestionsScored,
+    interviewQuestionsRequired,
     dedupedEvidenceIds: deduped,
     sourcesPresent,
     sourcesMissing,
@@ -792,8 +954,36 @@ export function computeCompetencyProfile(
   }
   const byId = new Map(input.competencies.map((e) => [e.competencyId, e]));
 
+  // Interview completeness (PARTIAL_INTERVIEW_POLICY, the single
+  // definition) is evaluated BEFORE scoring, because it gates the
+  // PER-COMPETENCY verified category too (v2, G2.1): a 6/7 interview
+  // nulls every per-competency verified category, however high the
+  // competency scores. Presence is read from the inputs (any
+  // competency carrying an interview score), not from the component
+  // average — an interview whose competencies all ended up
+  // score-null still happened, and its coverage is still a fact.
+  // A profile whose interview scores exist but whose interview is
+  // not PROVEN complete — partial or coverage unknown — is NOT
+  // Complete, however high the renormalised blend is.
+  const interviewPresentInInputs = input.competencies.some(
+    (e) => e.interviewScore !== null && e.interviewScore !== undefined,
+  );
+  const coverageAssessment = interviewPresentInInputs
+    ? assessInterviewCoverage(input.interviewCoverage)
+    : null;
+  const interviewComplete = coverageAssessment?.complete ?? false;
+
+  // The coding evaluation's basis (v2, G2.4): a failed qualitative
+  // review blocks EVERY verified category (profile and
+  // per-competency) — the overall is renormalised over the verified
+  // dimensions only, so a human must review the evaluation first.
+  const qualitativeFailed = input.qualitativeMethod === "failed";
+
   const competencies = role.competencies.map((def) =>
-    scoreCompetency(def, byId.get(def.id), fw, practicalMinimum),
+    scoreCompetency(def, byId.get(def.id), fw, practicalMinimum, {
+      interviewComplete,
+      qualitativeFailed,
+    }),
   );
 
   // Component scores: weight-averaged over competencies that produced a
@@ -855,23 +1045,17 @@ export function computeCompetencyProfile(
     notes.push("No overall score: no competency produced a score.");
   }
 
-  // Interview completeness (PARTIAL_INTERVIEW_POLICY, the single
-  // definition): a profile whose interview scores exist but whose
-  // interview is not PROVEN complete — partial (a question pending or
-  // unanswered) or coverage unknown — is NOT Complete, however high
-  // the renormalised blend is. The provisional score stays visible;
-  // the verified category does not.
-  const interviewPresent = componentScores.interview !== null;
-  const coverageAssessment = interviewPresent
-    ? assessInterviewCoverage(input.interviewCoverage)
-    : null;
-  const interviewComplete = coverageAssessment?.complete ?? false;
+  // Interview completeness (PARTIAL_INTERVIEW_POLICY — evaluated
+  // before scoring, above): a profile whose interview is not PROVEN
+  // complete is NOT Complete, however high the renormalised blend
+  // is. The provisional score stays visible; the verified category
+  // does not.
   if (status === "Complete" && !interviewComplete) {
     status = "Incomplete";
     notes.push(
       `Interview incomplete: ${coverageAssessment?.provisionalNote ?? "coverage unverified"}. The overall score is provisional until all required interview questions are evaluated.`,
     );
-  } else if (interviewPresent && coverageAssessment && !coverageAssessment.complete) {
+  } else if (interviewPresentInInputs && coverageAssessment && !coverageAssessment.complete) {
     // The status already names a deeper gap; still record the
     // interview gap so it is never hidden.
     notes.push(
@@ -905,14 +1089,16 @@ export function computeCompetencyProfile(
 
   // VERIFIED category: only when EVERY mandatory condition holds
   // (see evaluateVerifiedCategory). A high provisional number with a
-  // missing source, thin evidence, a failed practical minimum or a
-  // partial interview still yields null here.
+  // missing source, thin evidence, a failed practical minimum, a
+  // partial interview or a failed qualitative review still yields
+  // null here.
   const verifiedCategoryId = evaluateVerifiedCategory(
     {
       sourcesComplete: status === "Complete",
       practicalMinimumMet: !codingBelowMinimum,
       interviewComplete,
       hasScore: overallScore !== null,
+      qualitativeReviewPassed: !qualitativeFailed,
     },
     provisionalCategory ? provisionalCategory.id : null,
   );
@@ -921,17 +1107,47 @@ export function computeCompetencyProfile(
     : null;
   if (verifiedCategoryId === null && overallScore !== null) {
     notes.push(
-      "No verified category: the overall score is provisional until all mandatory conditions hold (all sources complete, minimum evidence per competency, practical coding minimum met, interview fully evaluated).",
+      "No verified category: the overall score is provisional until all mandatory conditions hold (all sources complete, minimum evidence per competency, practical coding minimum met, interview fully evaluated, qualitative review passed).",
+    );
+  }
+  if (qualitativeFailed) {
+    notes.push(
+      "Human review required: the coding evaluation's qualitative review failed, so its overall reflects the verified dimensions only (functional + quality); no verified category is issued until a human reviews the evaluation.",
+    );
+  }
+
+  // Practical-minimum failures, INCLUDING score-null competencies
+  // (v2, G4.2): component scores average only over competencies with
+  // a computed score, so a below-minimum coding score on an
+  // Insufficient Evidence / Not Assessed competency vanishes from
+  // the component average with no trace unless listed here.
+  const practicalMinimumFailures = competencies
+    .filter((c) => c.codingScore !== null && c.codingScore < practicalMinimum)
+    .map((c) => ({
+      competencyId: c.competencyId,
+      competencyName: c.competencyName,
+      codingScore: c.codingScore as number,
+    }));
+  const hiddenFailures = practicalMinimumFailures.filter(
+    (f) => competencies.find((c) => c.competencyId === f.competencyId)?.score === null,
+  );
+  if (hiddenFailures.length > 0) {
+    notes.push(
+      `Coding below the practical minimum ${practicalMinimum} on score-null competencies (excluded from the component average, which covers scored competencies only): ${hiddenFailures.map((f) => `${f.competencyName} (${f.codingScore})`).join(", ")}. See practicalMinimumFailures.`,
     );
   }
 
   const hasAnyEvidence = competencies.some((c) => c.status !== "Not Assessed");
   const statusLabel = profileStatusLabel(status, hasAnyEvidence);
 
-  // Confidence: high only for a fully-assessed, complete profile.
+  // Confidence (v2, G4.3): high only for a Complete profile at 100%
+  // coverage; medium only when the profile is Complete OR at 100%
+  // coverage; low otherwise. An Incomplete / Insufficient Evidence
+  // profile below 100% coverage is low, however high its provisional
+  // number — medium at >=60% coverage used to overstate it.
   let confidence: ConfidenceLevel;
   if (status === "Complete" && evidenceCoveragePercent === 100) confidence = "high";
-  else if (evidenceCoveragePercent >= 60 && status !== "Insufficient Evidence") confidence = "medium";
+  else if (status === "Complete" || evidenceCoveragePercent === 100) confidence = "medium";
   else confidence = "low";
 
   return {
@@ -954,6 +1170,8 @@ export function computeCompetencyProfile(
     competencies,
     evidenceCoveragePercent,
     confidence,
+    practicalMinimumFailures,
+    qualitativeMethod: input.qualitativeMethod ?? null,
     frameworkSnapshot: {
       version: fw.version,
       categories: fw.categories,

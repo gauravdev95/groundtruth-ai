@@ -150,7 +150,7 @@ test("overall score uses S = C*0.50 + I*0.30 + E*0.20 (hand-computed 78)", () =>
   assert.equal(result.verifiedCategory, "L3");
   assert.equal(result.verifiedCategoryLabel, "Job Ready");
   assert.equal(result.statusLabel, "Complete");
-  assert.equal(result.classificationRuleVersion, "provisional-vs-verified-v1");
+  assert.equal(result.classificationRuleVersion, "provisional-vs-verified-v2");
   assert.equal(result.interviewCoverage?.complete, true);
   assert.equal(result.status, "Complete");
   assert.equal(result.confidence, "high");

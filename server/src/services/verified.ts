@@ -14,11 +14,20 @@ import {
 //   Not Assessed      — no assessment ever completed
 //   Assessment Pending — an assessment is active/evaluating
 //   Assessment Completed — evaluated, but below the verified bar
-//   Verified          — evaluation >= 70 and interview >= 60 (when an
-//                       interview exists), no blocking integrity finding
-//   Needs Improvement — evaluated below the bar
+//   Verified          — the stored competency profile carries a VERIFIED
+//                       category (verifiedCategory non-null, final) and
+//                       an interview score exists — NEVER on the coding
+//                       score alone, and NEVER when interviewScore is
+//                       null (Phase 2, G1.2). A coding 75 with no
+//                       interview is "Assessment Completed", not
+//                       "Verified", even when the competency profile is
+//                       Incomplete with a null verified category.
+//   Needs Improvement — evaluated below the bar (no profile, low score)
 //   Human Review Required — a human_review integrity finding exists
-// Untested skills are never labelled verified.
+// Untested skills are never labelled verified. A non-verified profile
+// status (Incomplete / Insufficient Evidence / Practical Threshold Not
+// Met) maps to "Assessment Completed": the assessment ran, but the
+// competency gate did not verify a category.
 
 export type VerificationStatus =
   | "Not Assessed"
@@ -187,10 +196,31 @@ export async function buildVerifiedProfile(
     } else if (latest.status === "completed" && evaluation) {
       const overall = evaluation.overallScore ?? 0;
       if (integrityBlock) status = "Human Review Required";
-      else if (overall >= 70 && (interviewScore === null || interviewScore >= 60)) status = "Verified";
-      else if (overall >= 50) status = "Needs Improvement";
-      else status = "Needs Improvement";
-      if (overall >= 70 && interviewScore !== null && interviewScore < 60) {
+      // Phase 2 (G1.2): "Verified" comes ONLY from the stored
+      // competency profile — a non-null verified category on a final
+      // profile, with an interview score actually present. The coding
+      // score alone never verifies, and a null interview never
+      // verifies: coding 75 + no interview is "Assessment
+      // Completed", not "Verified". Any other computed profile
+      // (Incomplete / Insufficient Evidence / Practical Threshold
+      // Not Met) is likewise "Assessment Completed": the assessment
+      // ran, but the competency gate did not verify a category.
+      else if (
+        competencyProfile !== null &&
+        competencyProfile.verifiedCategory !== null &&
+        competencyProfile.isFinal &&
+        interviewScore !== null
+      ) {
+        status = "Verified";
+      } else if (competencyProfile !== null) {
+        status = "Assessment Completed";
+      } else if (overall >= 50) {
+        // No competency profile computed yet: the assessment ran but
+        // nothing verified a category. Never "Verified" without a
+        // profile — the bar is the competency gate, not the raw
+        // coding score.
+        status = "Assessment Completed";
+      } else {
         status = "Needs Improvement";
       }
     } else if (latest.status === "failed") {

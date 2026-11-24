@@ -336,7 +336,7 @@ test("phase E: all three sources present → Complete final profile, stored immu
   assert.equal(profile.provisionalScore, profile.overallScore);
   assert.equal(profile.provisionalCategory, profile.overallCategory);
   assert.equal(profile.statusLabel, "Complete");
-  assert.equal(profile.classificationRuleVersion, "provisional-vs-verified-v1");
+  assert.equal(profile.classificationRuleVersion, "provisional-vs-verified-v2");
   assert.equal(profile.interviewCoverage?.complete, true, "all 7 interview questions evaluated");
   assert.equal(profile.interviewCoverage?.questionsScored, 7);
   assert.equal(profile.interviewCoverage?.questionsRequired, 7);
@@ -722,4 +722,170 @@ test("phase E: reading a profile that was never computed is a 404", async (t) =>
     err = e;
   }
   expectApiError(err, 404);
+});
+
+// ── Phase 2 (G2.4): failed qualitative review blocks verification ────────
+
+async function seedFailedQualitativeEvaluation(
+  assessmentId: string,
+  overall: number,
+): Promise<void> {
+  // Same shape as seedEvaluation, but the qualitative leg failed:
+  // the three qualitative categories are null, the method is
+  // "failed", the overall is renormalised over the verified
+  // dimensions only, and a human review is recommended.
+  await pool.query(
+    `INSERT INTO evaluations
+       (assessment_id, overall_score, category_scores, evidence,
+        passed_tests, failed_tests, quality_issues, security_findings,
+        improvements, strengths, weaknesses, confidence,
+        human_review_recommended, status)
+     VALUES ($1, $2, $3, $4, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+             '[]'::jsonb, $5, '[]'::jsonb, 0.3, true, 'completed')`,
+    [
+      assessmentId,
+      overall,
+      JSON.stringify({
+        functional: overall,
+        quality: overall,
+        problemSolving: null,
+        understanding: null,
+        testing: null,
+      }),
+      JSON.stringify({
+        challengeTitle: CHALLENGE_TITLE,
+        qualitativeMethod: "failed",
+        qualitativeFailure: {
+          code: "timeout",
+          schemaVersion: "1.0.0",
+          provider: "live",
+          model: "gpt-4o-mini",
+          detail: "qualitative review timed out",
+        },
+        overallBasis: "verified-dimensions-only",
+      }),
+      JSON.stringify([
+        "REST APIs implemented with FastAPI",
+        "SQL schema with PostgreSQL",
+        "OOP service layer",
+        "pytest tests added",
+        "Redis caching",
+      ]),
+    ],
+  );
+}
+
+test("phase 2 G2.4: failed qualitative review → Complete profile, no verified category, basis recorded", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const seed = await seedCandidate("qual-failed");
+  t.after(() => cleanupSeed(seed));
+  await seedChallenge(seed.assessmentId);
+  await seedFailedQualitativeEvaluation(seed.assessmentId, 85);
+  await seedEvidence(seed.candidateId, seed.assessmentId, 85);
+  const interviewId = await runFullInterview(seed);
+
+  const { profile, fresh } = await computeCompetencyProfileForAssessment(seed.assessmentId);
+  assert.equal(fresh, true);
+  // All three sources are complete, so the status is Complete — but
+  // the coding overall was renormalised over the verified dimensions
+  // only, so nothing verifies.
+  assert.equal(profile.status, "Complete");
+  assert.equal(profile.verifiedCategory, null);
+  assert.equal(profile.overallCategory, null);
+  assert.equal(profile.qualitativeMethod, "failed");
+  assert.deepEqual(profile.practicalMinimumFailures, []);
+  for (const c of profile.competencies) {
+    assert.equal(c.status, "Assessed");
+    assert.equal(c.verifiedCategory, null, "a failed qualitative leg must not verify a competency");
+  }
+  assert.ok(
+    profile.notes.some((n) => n.includes("Human review required")),
+    `the profile must note the human review: ${profile.notes.join(" | ")}`,
+  );
+  assert.equal(profile.sources.interview?.id, interviewId);
+});
+
+// ── Phase 2 (G4.4): per-competency interview coverage from the report ────
+
+/** Seed a completed interview + stored report directly (no live flow):
+ *  7 original questions, 6 scored — the second API Design question is
+ *  still pending evaluation, so that competency is 1 of 2 scored. */
+async function seedPartialInterviewReport(seed: Seed): Promise<string> {
+  const interview = await pool.query(
+    `INSERT INTO interviews (candidate_id, assessment_id, interview_type, status, score)
+     VALUES ($1, $2, 'assessment', 'completed', 85) RETURNING id`,
+    [seed.candidateId, seed.assessmentId],
+  );
+  const interviewId = interview.rows[0].id as string;
+  const perQuestion = [
+    { questionId: "q1", competencyId: "be-api-design", score: 85, status: "answered" },
+    { questionId: "q2", competencyId: "be-api-design", score: null, status: "pending_evaluation" },
+    { questionId: "q3", competencyId: "be-databases", score: 85, status: "answered" },
+    { questionId: "q4", competencyId: "be-server-logic", score: 85, status: "answered" },
+    { questionId: "q5", competencyId: "be-testing", score: 85, status: "answered" },
+    { questionId: "q6", competencyId: "be-system-design", score: 85, status: "answered" },
+    { questionId: "q7", competencyId: "be-databases", score: 85, status: "answered" },
+  ];
+  const report = {
+    finalScore: 85,
+    competencyScores: [
+      { competencyId: "be-api-design", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-databases", score: 85, questionsAnswered: 2 },
+      { competencyId: "be-server-logic", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-testing", score: 85, questionsAnswered: 1 },
+      { competencyId: "be-system-design", score: 85, questionsAnswered: 1 },
+    ],
+    perQuestion,
+    pendingEvaluations: 1,
+  };
+  await pool.query(
+    `INSERT INTO interview_reports
+       (interview_id, candidate_id, assessment_id, role_id, framework_version,
+        final_score, dimension_averages, competency_scores, report)
+     VALUES ($1, $2, $3, 'backend-developer', 'v1.0.0', 85, '{}'::jsonb, $4::jsonb, $5::jsonb)`,
+    [
+      interviewId,
+      seed.candidateId,
+      seed.assessmentId,
+      JSON.stringify(report.competencyScores),
+      JSON.stringify(report),
+    ],
+  );
+  return interviewId;
+}
+
+test("phase 2 G4.4: 1-of-2-questions competency is Incomplete end to end; 6/7 interview verifies nothing", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const seed = await seedCandidate("partial-coverage");
+  t.after(() => cleanupSeed(seed));
+  await seedChallenge(seed.assessmentId);
+  await seedEvaluation(seed.assessmentId, 85);
+  await seedEvidence(seed.candidateId, seed.assessmentId, 85);
+  const interviewId = await seedPartialInterviewReport(seed);
+
+  const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
+  assert.equal(profile.status, "Incomplete", "the 6/7 interview keeps the profile provisional");
+  assert.equal(profile.verifiedCategory, null);
+  assert.equal(profile.interviewCoverage?.complete, false);
+  assert.equal(profile.interviewCoverage?.questionsScored, 6);
+  assert.equal(profile.interviewCoverage?.questionsRequired, 7);
+  assert.equal(
+    profile.interviewCoverage?.provisionalNote,
+    "provisional — 6 of 7 questions scored",
+  );
+  assert.equal(profile.sources.interview?.id, interviewId);
+  const apiDesign = profile.competencies.find((c) => c.competencyId === "be-api-design");
+  assert.ok(apiDesign, "API Design competency present");
+  assert.equal(apiDesign.interviewScore, 85, "the 1-question mean stays visible as provisional");
+  assert.equal(apiDesign.interviewQuestionsScored, 1);
+  assert.equal(apiDesign.interviewQuestionsRequired, 2);
+  assert.equal(apiDesign.status, "Incomplete", "1-of-2 questions scored does not make the competency Assessed");
+  assert.equal(apiDesign.verifiedCategory, null);
+  // The other competencies are locally complete — but the 6/7
+  // interview still nulls their verified categories (G2.1).
+  for (const c of profile.competencies) {
+    if (c.competencyId === "be-api-design") continue;
+    assert.equal(c.status, "Assessed");
+    assert.equal(c.verifiedCategory, null, "6/7 interview must not verify any competency");
+  }
 });

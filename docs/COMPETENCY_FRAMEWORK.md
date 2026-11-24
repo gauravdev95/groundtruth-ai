@@ -78,13 +78,15 @@ without changing the evidence pipeline.
    **provisional band** (capped at L2 when the practical minimum
    fails). A **verified category** is assigned only when every
    mandatory condition holds — all sources complete, minimum evidence
-   per competency, practical coding minimum met, and the interview
+   per competency, practical coding minimum met, the interview
    fully evaluated (every required original question scored; a
    provisional interview score is shown only with its coverage, e.g.
-   "provisional — 6 of 7 questions scored"). Otherwise the profile
-   carries its provisional score and NO verified category. See
+   "provisional — 6 of 7 questions scored"), every competency's own
+   interview questions all scored, and the coding evaluation's
+   qualitative review not failed. Otherwise the profile carries its
+   provisional score and NO verified category. See
    `docs/SCORING_METHODOLOGY.md` §5 for the full policy
-   (`provisional-vs-verified-v1`) and the partial-interview policy.
+   (`provisional-vs-verified-v2`) and the partial-interview policy.
 
 ## Storage and lifecycle
 
@@ -106,6 +108,12 @@ without changing the evidence pipeline.
   the latest profile chip; application detail shows the full profile;
   the evidence page shows the interview breakdown. A recruiter with no
   application to the candidate gets 403.
+- List/dashboard reads derive the verified category in SQL, mirroring
+  the stored-profile re-read: the stored band is the verified
+  category only for a `Complete` profile whose stored interview
+  coverage (where present) is complete; every other row shows no
+  verified category, the stored band as the provisional category, and
+  the stored interview-coverage note with the provisional score.
 
 ## Where it is shown
 

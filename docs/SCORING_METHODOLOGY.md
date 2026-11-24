@@ -1,6 +1,8 @@
 # GroundTruth AI — scoring methodology
 
-**Date:** 24 November 2026 (competency directive, Phases B–G).
+**Date:** 24 November 2026 (competency directive, Phases B–G; Phase 2
+classification tightening, 24 November 2026 — rule
+`provisional-vs-verified-v2`).
 **Framework version:** `v1.0.0`. **Spec:** `docs/COMPETENCY_SPEC.md`.
 **Framework:** `docs/COMPETENCY_FRAMEWORK.md`. **Interview:**
 `docs/AI_INTERVIEW.md`.
@@ -141,7 +143,7 @@ hold. A provisional L3 is never shown as a verified "Job Ready".
 
 ## 5. Safeguards
 
-### Provisional vs verified classification (rule `provisional-vs-verified-v1`)
+### Provisional vs verified classification (rule `provisional-vs-verified-v2`)
 
 Every computed profile carries both a provisional figure and (only
 when earned) a verified category:
@@ -160,6 +162,12 @@ when earned) a verified category:
      every required original question has a scored evaluation.
   4. **A score exists** — `Not Assessed` (no source at all) is null,
      never 0.
+  5. **Qualitative review passed (v2)** — the coding evaluation's
+     qualitative review did not fail. A failed review leaves the
+     overall renormalised over the verified dimensions only
+     (functional + quality), so it cannot support a verified
+     category; the profile records `qualitativeMethod: "failed"` and
+     notes that a human review is required.
 - When any condition fails, `verifiedCategory` is null and the status
   names the gap — one of `Insufficient Evidence`, `Assessment
   Incomplete` (stored status `Incomplete`), `Practical Threshold Not
@@ -172,11 +180,33 @@ when earned) a verified category:
   (`classificationRuleVersion`, alongside the framework snapshot), so
   a historical profile keeps the rule that produced it. Rows stored
   before this rule keep their stored category as the verified category
-  only when their status is `Complete`; any other old row is read back
-  with no verified category and its stored band as the provisional one.
-- Per-competency bands follow the same split: `verifiedCategory` on a
-  competency is non-null only when that competency is fully Assessed
-  and its practical minimum is met.
+  only when their status is `Complete` AND their stored interview
+  coverage (where present) is complete; a legacy `Complete` row whose
+  stored coverage says the interview was partial is re-read with no
+  verified category and its stored band as the provisional one. **Accepted
+  limitation:** when a legacy row carries no coverage data at all,
+  there is nothing to re-check against, so the legacy trust is kept
+  (status `Complete` → stored band is the verified category). The
+  rule version on such a row says so
+  (`pre-provisional-vs-verified (overallCategory was provisional)`).
+- Per-competency bands follow the same split, tightened in v2:
+  `verifiedCategory` on a competency is non-null only when that
+  competency is fully Assessed, its practical minimum is met, the
+  interview is complete, **every one of that competency's own
+  interview questions was scored** (a 1-of-2-questions mean of 85 is
+  a provisional interview score, not an assessed leg — the
+  competency is `Incomplete` until all its questions are scored),
+  and the qualitative review did not fail. A 6/7 interview nulls
+  every per-competency verified category, however high the scores.
+- **Verified profile status (v2):** the recruiter verified profile's
+  `verificationStatus` is `"Verified"` only when the stored
+  competency profile carries a non-null verified category on a final
+  profile AND an interview score exists. It is never `"Verified"`
+  from the coding score alone, and never when the interview score is
+  null (coding 75 + no interview is `"Assessment Completed"`). Any
+  other computed profile maps to `"Assessment Completed"`; with no
+  profile at all, an evaluated assessment is `"Assessment Completed"`
+  at overall ≥ 50 and `"Needs Improvement"` below it.
 
 ### Partial-interview policy (single definition)
 
@@ -211,6 +241,40 @@ its own copy:
   evidence scores say. A candidate who cannot demonstrate working
   code is not labelled "Job Ready" — and not even the capped L2 is a
   verified category.
+- **Below-minimum coding on score-null competencies (v2):** component
+  scores average only over competencies with a computed score, so a
+  below-minimum coding score on an `Insufficient Evidence` /
+  `Not Assessed` competency vanishes from the component average with
+  no trace. It is therefore listed explicitly on the profile
+  (`practicalMinimumFailures`: competency id, name, coding score)
+  and noted. The component average itself is unchanged (scored
+  competencies only) — it is flagged, not silently repaired.
+- **Evidence composition (v2):** the framework's minimum is not a
+  bare count — it is "one coding task and one project or interview
+  answer". When the evidence item types are known (evidence ids
+  supplied), the rule is enforced: a competency needs at least one
+  coding-sourced item AND at least one non-coding item (project /
+  interview / verification); otherwise it is `Insufficient Evidence`
+  with a null score, however many items it has. When no ids are
+  supplied at all the composition cannot be checked and the
+  count-only rule applies — that fallback is the documented
+  exception, not the rule.
+- **Confidence (v2):** `high` only when the profile is `Complete` at
+  100% coverage; `medium` only when the profile is `Complete` OR at
+  100% coverage; `low` otherwise. An `Incomplete` / `Insufficient
+  Evidence` profile below 100% coverage is `low`, however high its
+  provisional number — the old "medium at ≥60% coverage" overstated
+  it.
+- **List / dashboard reads (v2):** the applications list and the
+  recruiter dashboard derive the verified category in SQL, mirroring
+  the stored-profile re-read — the stored band is the verified
+  category only for a `Complete` profile whose stored interview
+  coverage (where present) is complete; every other row yields no
+  verified category, the stored band as the provisional category,
+  the classification rule version, and the stored
+  interview-coverage note (`provisionalNote`) with the provisional
+  score, so a provisional score is never shown without its coverage
+  note.
 - **Missing sources → explicit status, never silent zeros:**
   - `Complete` — coding + interview + evidence all present.
   - `Incomplete` — interview or coding missing (displayed as
@@ -246,7 +310,9 @@ Stored in `competency_results`:
 |---|---|
 | `result` (JSONB) | Full profile: per-competency scores + weights, C/I/E breakdown, strengths, improvement areas, status, provisional score, provisional/verified categories, interview coverage. |
 | `framework_version` | Framework the profile was computed against (v1.0.0). |
-| `classificationRuleVersion` | Classification rule that produced the profile (`provisional-vs-verified-v1`); a historical profile keeps the rule that produced it. |
+| `classificationRuleVersion` | Classification rule that produced the profile (`provisional-vs-verified-v2`); a historical profile keeps the rule that produced it. |
+| `practicalMinimumFailures` | Competencies whose coding score is below the practical minimum, including score-null ones (v2) — see §5. |
+| `qualitativeMethod` | Evaluation basis of the coding evaluation (`live-ai` / `deterministic-heuristic` / `failed` / null); `failed` blocks verification (v2). |
 | `overall_category` | The VERIFIED category only (null unless verified) — never a provisional band. |
 | `assessment_id` / `interview_id` / `evaluation_id` | The three source records. |
 | `inputs_hash` | SHA-256 of the source snapshot — re-derive and compare at audit time. |
