@@ -751,37 +751,228 @@ export function fetchEvaluation(id: string): Promise<EvaluationReport> {
   return authedRequest<EvaluationReport>(`/api/assessments/${encodeURIComponent(id)}/evaluation`);
 }
 
-// ── Interview ──────────────────────────────────────────────────────────────
-export function generateInterview(
-  id: string,
-): Promise<{ interview: InterviewRow; questions: InterviewQuestion[] }> {
-  return authedRequest(`/api/assessments/${encodeURIComponent(id)}/interview/generate`, {
-    method: "POST",
-  });
+// ── Interview (Phase C session flow) ───────────────────────────────────────
+// The client only ever sees the CURRENT question (the server never sends
+// the full list, expected points or rubrics). Field names follow the
+// server exactly: session state is snake_case on the wire for the session
+// row, camelCase for the public state object (see interviewSession.ts).
+export interface InterviewSessionQuestion {
+  id: string;
+  questionNumber: number;
+  totalQuestions: number;
+  category: string;
+  competencyId: string | null;
+  difficulty: string | null;
+  question: string;
+  maxTimeSeconds: number;
+  deadlineAt: string | null;
+  timeRemainingSeconds: number | null;
 }
 
+export interface InterviewSessionState {
+  session: {
+    id: string;
+    interviewId: string;
+    status: string;
+    startedAt: string | null;
+    expiresAt: string | null;
+    timeRemainingSeconds: number | null;
+    readinessAckAt: string | null;
+    completedAt: string | null;
+    followUpsUsed: number;
+    explainAgainCount: number;
+    explainAgainRemaining: number;
+  };
+  currentQuestion: InterviewSessionQuestion | null;
+  progress: { answered: number; total: number; currentNumber: number | null };
+  allAnswered: boolean;
+  rules: {
+    questionsTotal: number;
+    perQuestionSeconds: number;
+    sessionTotalSeconds: number;
+    maxFollowUps: number;
+    maxExplainAgainPerQuestion: number;
+    maxExplainAgainPerSession: number;
+    shortAnswerWords: number;
+  };
+}
+
+export interface SessionAnswerEvaluation {
+  dimensions: Record<string, number | null>;
+  method: "llm" | "deterministic";
+  /** "live" only when a real AI call scored the answer; "mock" when the
+   *  deterministic demo evaluator ran. The UI must label mock as such. */
+  provider: "live" | "mock";
+  model: string;
+  notes: string;
+  status: "scored" | "pending";
+  error?: string;
+}
+
+export interface SessionAnswerResult {
+  evaluation: SessionAnswerEvaluation | null;
+  score: number | null;
+  outcome: "complete" | "partial" | "missed" | "pending";
+  shortAnswerWarning: boolean;
+  requiresConfirmation?: boolean;
+  wordCount?: number;
+  minWords?: number;
+  followUp: { id: string; question: string; competencyId: string | null } | null;
+  next: { questionId: string; questionNumber: number } | null;
+  allAnswered: boolean;
+}
+
+export interface ExplainAgainResult {
+  rephrasedQuestion: string;
+  remainingForQuestion: number;
+  remainingForSession: number;
+  provider: "live" | "mock";
+}
+
+export interface SessionInterviewReport {
+  interviewId: string;
+  assessmentId: string | null;
+  roleId: string;
+  frameworkVersion: string;
+  finalScore: number | null;
+  dimensionAverages: Record<string, number | null>;
+  competencyScores: {
+    competencyId: string;
+    competencyName: string | null;
+    score: number | null;
+    category: string | null;
+    questionsAnswered: number;
+  }[];
+  perQuestion: {
+    questionId: string;
+    question: string;
+    category: string;
+    competencyId: string | null;
+    competencyName: string | null;
+    difficulty: string | null;
+    score: number | null;
+    evaluation: Record<string, unknown> | null;
+    originalAnswer: string | null;
+    followUp: {
+      questionId: string;
+      question: string;
+      answer: string | null;
+      score: number | null;
+      evaluation: Record<string, unknown> | null;
+    } | null;
+    timeSpentSeconds: number | null;
+    status: "answered" | "pending_evaluation" | "unanswered";
+  }[];
+  strengths: string[];
+  knowledgeGaps: string[];
+  learningAreas: string[];
+  timing: { totalSeconds: number | null; perQuestionSeconds: (number | null)[] };
+  followUpsUsed: number;
+  pendingEvaluations: number;
+  generatedAt: string;
+}
+
+/** Pre-generate exactly 7 frozen questions (idempotent — returns the
+ *  existing interview when one already exists for this assessment). */
+export function generateInterview(id: string): Promise<{
+  interview: InterviewRow;
+  questions: InterviewQuestion[];
+  roleId: string;
+  frameworkVersion: string;
+  generationProvider: "live" | "mock";
+  generationMethod: "llm" | "deterministic";
+}> {
+  return authedRequest(
+    `/api/assessments/${encodeURIComponent(id)}/interview/generate`,
+    { method: "POST" },
+  );
+}
+
+/** Interview + session state. Returns ONLY the current question — the
+ *  server never sends future questions to the candidate. */
 export function fetchInterview(
   interviewId: string,
-): Promise<{ interview: InterviewRow; questions: InterviewQuestion[] }> {
+): Promise<{ interview: InterviewRow; session: InterviewSessionState }> {
   return authedRequest(`/api/assessments/interviews/${encodeURIComponent(interviewId)}`);
 }
 
-export function answerInterviewQuestion(
+/** Create (or resume) the session — status "intro". Idempotent while a
+ *  session is active. */
+export function startInterviewSession(
+  interviewId: string,
+): Promise<InterviewSessionState> {
+  return authedRequest(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session/start`,
+    { method: "POST" },
+  );
+}
+
+/** Readiness gate: confirm the rules were read. Moves intro → ready.
+ *  The clock starts only when the first question is then served. */
+export function confirmInterviewReadiness(
+  interviewId: string,
+): Promise<InterviewSessionState> {
+  return authedRequest(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session/readiness`,
+    { method: "POST", body: JSON.stringify({ acknowledged: true }) },
+  );
+}
+
+/** Session state + current question only. When the session is "ready"
+ *  this call begins the interview (clock starts, Q1 is served). */
+export function fetchInterviewSession(
+  interviewId: string,
+): Promise<InterviewSessionState> {
+  return authedRequest(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session`,
+  );
+}
+
+/** Submit the answer for the CURRENT question only. Empty → 400, short
+ *  (<20 words) → warning flag unless confirmShort is set, duplicate →
+ *  409, late → 410. Throws ApiHttpError with the server status. */
+export function submitSessionAnswer(
   interviewId: string,
   questionId: string,
   answer: string,
-): Promise<AnswerResult> {
-  return authedRequest<AnswerResult>(
-    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/answer`,
+  confirmShort?: boolean,
+): Promise<SessionAnswerResult> {
+  return authedRequest<SessionAnswerResult>(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session/answer`,
     {
       method: "POST",
-      body: JSON.stringify({ questionId, answer }),
+      body: JSON.stringify({ questionId, answer, confirmShort }),
     },
   );
 }
 
-export function fetchInterviewReport(interviewId: string): Promise<InterviewReport> {
-  return authedRequest<InterviewReport>(
+/** Rephrase/clarify the current question (max 1/question, 2/session).
+ *  Never reveals the expected answer. */
+export function explainAgainInterview(
+  interviewId: string,
+): Promise<ExplainAgainResult> {
+  return authedRequest(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session/explain-again`,
+    { method: "POST" },
+  );
+}
+
+/** Explicit finish — builds the immutable report. Idempotent. */
+export function finishInterviewSession(
+  interviewId: string,
+): Promise<SessionInterviewReport> {
+  return authedRequest(
+    `/api/assessments/interviews/${encodeURIComponent(interviewId)}/session/finish`,
+    { method: "POST" },
+  );
+}
+
+/** READ-ONLY report. 404 until the interview is finished — viewing never
+ *  finalises it. Throws ApiHttpError (status 404) when not ready yet. */
+export function fetchInterviewReport(
+  interviewId: string,
+): Promise<SessionInterviewReport> {
+  return authedRequest<SessionInterviewReport>(
     `/api/assessments/interviews/${encodeURIComponent(interviewId)}/report`,
   );
 }
