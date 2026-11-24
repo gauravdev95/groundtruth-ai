@@ -9,18 +9,30 @@ import {
 /**
  * Final competency profile view (Phase E) — shared by the candidate
  * competency page and (Phase F) the recruiter evidence view. Shows the
- * stored profile exactly as the server computed it: overall score and
- * category, per-competency scores + categories, the coding / interview /
- * evidence breakdown, evidence coverage + confidence, strengths and
- * improvement areas, and the safeguards that apply. A non-final profile
- * (Incomplete / Insufficient Evidence) is labelled provisional — its
- * category is not a final result until the missing sources complete.
+ * stored profile exactly as the server computed it, with the
+ * provisional-vs-verified distinction kept visible everywhere:
+ *  - the big number is always labelled Provisional Score or Verified
+ *    Score — a number never implies verification by itself;
+ *  - "Verified Competency Category" appears ONLY when the server
+ *    assigned a verified category (all mandatory conditions held);
+ *  - otherwise the profile shows its status ("Assessment Incomplete",
+ *    "Insufficient Evidence", "Practical Threshold Not Met",
+ *    "Not Assessed") and, when one exists, its provisional band
+ *    explicitly marked Provisional;
+ *  - a partial interview shows its coverage ("provisional — 6 of 7
+ *    questions scored") next to the interview score.
  * The profile never makes a hiring decision; recruiters decide.
  */
 export function CompetencyProfileView({ profile }: { profile: CompetencyProfileView }) {
+  const verified = profile.verifiedCategory !== null;
   const categoryDesc =
-    profile.overallCategory && profile.frameworkSnapshot
-      ? profile.frameworkSnapshot.categories.find((c) => c.id === profile.overallCategory)
+    verified && profile.frameworkSnapshot
+      ? profile.frameworkSnapshot.categories.find((c) => c.id === profile.verifiedCategory)
+          ?.description ?? null
+      : null;
+  const provisionalDesc =
+    !verified && profile.provisionalCategory && profile.frameworkSnapshot
+      ? profile.frameworkSnapshot.categories.find((c) => c.id === profile.provisionalCategory)
           ?.description ?? null
       : null;
   const weights = profile.frameworkSnapshot?.componentWeights ?? {
@@ -48,26 +60,56 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
             <small> / 100</small>
           </span>
         </div>
+        <p className="st-panel-desc" style={{ marginTop: 4 }}>
+          {verified ? "Verified score" : "Provisional score"}
+        </p>
 
-        <p style={{ marginTop: 12 }}>
+        <p style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
           <span
             className={`st-chip ${profile.isFinal ? "st-chip-green" : "st-chip-amber"}`}
             style={{ fontSize: 13, padding: "6px 12px" }}
           >
-            {profile.status}
-            {profile.overallCategoryLabel ? ` · ${profile.overallCategoryLabel}` : ""}
+            {profile.statusLabel}
           </span>
+          {verified ? (
+            <span
+              className="st-chip st-chip-green"
+              style={{ fontSize: 13, padding: "6px 12px" }}
+            >
+              Verified Competency Category · {profile.verifiedCategory}
+              {profile.verifiedCategoryLabel ? ` ${profile.verifiedCategoryLabel}` : ""}
+            </span>
+          ) : profile.provisionalCategoryLabel ? (
+            <span
+              className="st-chip st-chip-amber"
+              style={{ fontSize: 13, padding: "6px 12px" }}
+            >
+              Provisional · {profile.provisionalCategory}
+              {` ${profile.provisionalCategoryLabel}`}
+            </span>
+          ) : null}
         </p>
         {categoryDesc ? (
           <p className="st-panel-desc" style={{ marginTop: 10 }}>{categoryDesc}</p>
+        ) : null}
+        {!verified && provisionalDesc ? (
+          <p className="st-panel-desc" style={{ marginTop: 10 }}>
+            Provisional band — {provisionalDesc} This is a working figure
+            from the sources present so far, not a verified result.
+          </p>
         ) : null}
 
         {!profile.isFinal ? (
           <div className="as-alert as-alert-warn" role="note" style={{ marginTop: 12 }}>
             <strong>Provisional — not a final result.</strong> This profile is{" "}
-            {profile.status.toLowerCase()}; its category is provisional until the
-            missing sources complete. Complete the coding evaluation, the AI
-            interview and the verified evidence first, then recompute.
+            {profile.statusLabel.toLowerCase()}; there is no verified
+            competency category yet — the score above is provisional,
+            computed from the sources present so far. Complete the coding
+            evaluation, the AI interview and the verified evidence first,
+            then recompute.
+            {profile.interviewCoverage && !profile.interviewCoverage.complete
+              ? ` Interview: ${profile.interviewCoverage.provisionalNote ?? "incomplete"}.`
+              : ""}
           </div>
         ) : null}
         {profile.status === "Practical Threshold Not Met" ? (
@@ -75,8 +117,9 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
             <strong>Practical threshold not met.</strong> The coding component is
             below the practical minimum (
             {profile.frameworkSnapshot?.practicalMinimumCodingScore ?? 40}), so Job
-            Ready / Strong are blocked and the overall category is capped at
-            Developing (L2) — however strong the interview and evidence are.
+            Ready / Strong are blocked and there is no verified category —
+            the provisional band is capped at Developing (L2), however
+            strong the interview and evidence are.
           </div>
         ) : null}
         {profile.notes.length > 0 ? (
@@ -113,7 +156,11 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
             score={profile.componentScores.interview}
             hint={
               profile.sources.interview
-                ? `Interview final score ${profile.sources.interview.finalScore ?? "—"}`
+                ? `Interview final score ${profile.sources.interview.finalScore ?? "—"}${
+                    profile.interviewCoverage && !profile.interviewCoverage.complete
+                      ? ` — ${profile.interviewCoverage.provisionalNote ?? "incomplete"}`
+                      : ""
+                  }`
                 : "No completed interview yet"
             }
           />
@@ -145,7 +192,9 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
             <h2>Per-competency scores</h2>
             <p className="st-panel-desc">
               Each competency blends the same three sources. “Not Assessed” means
-              no evidence exists for it — never a silent zero.
+              no evidence exists for it — never a silent zero. A band marked
+              (Verified) is a verified result; a band marked (Provisional) is
+              a working figure from the sources present so far.
             </p>
           </div>
         </div>
@@ -157,7 +206,13 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
             return (
               <div key={c.competencyId}>
                 <ScoreBar
-                  label={`${c.competencyName} (${c.weight}%) — ${c.categoryLabel ?? c.status}`}
+                  label={`${c.competencyName} (${c.weight}%) — ${
+                    c.verifiedCategoryLabel
+                      ? `${c.verifiedCategoryLabel} (Verified)`
+                      : c.categoryLabel
+                        ? `${c.categoryLabel} (Provisional)`
+                        : c.status
+                  }`}
                   score={c.score}
                   hint={
                     c.status === "Assessed"

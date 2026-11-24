@@ -329,11 +329,24 @@ test("phase E: all three sources present → Complete final profile, stored immu
   assert.equal(profile.frameworkVersion, "v1.0.0");
   assert.equal(profile.status, "Complete");
   assert.equal(profile.isFinal, true);
+  // P0: all mandatory conditions hold, so the provisional band IS the
+  // verified category — and the interview coverage proves it.
+  assert.equal(profile.verifiedCategory, profile.overallCategory);
+  assert.ok(profile.verifiedCategory !== null, "a Complete profile has a verified category");
+  assert.equal(profile.provisionalScore, profile.overallScore);
+  assert.equal(profile.provisionalCategory, profile.overallCategory);
+  assert.equal(profile.statusLabel, "Complete");
+  assert.equal(profile.classificationRuleVersion, "provisional-vs-verified-v1");
+  assert.equal(profile.interviewCoverage?.complete, true, "all 7 interview questions evaluated");
+  assert.equal(profile.interviewCoverage?.questionsScored, 7);
+  assert.equal(profile.interviewCoverage?.questionsRequired, 7);
+  assert.equal(profile.interviewCoverage?.pendingEvaluations, 0);
   assert.equal(profile.competencies.length, 5, "one entry per role competency");
   for (const c of profile.competencies) {
     assert.equal(c.status, "Assessed", `${c.competencyId} must be fully assessed`);
     assert.ok(c.score !== null && c.score >= 0 && c.score <= 100);
     assert.ok(c.category !== null, "assessed competency has a category");
+    assert.equal(c.verifiedCategory, c.category, "assessed competency has a verified category");
     assert.deepEqual(c.sourcesMissing, [], "no source missing");
   }
   assert.equal(profile.componentScores.coding, 85, "coding = evaluation overall");
@@ -387,7 +400,14 @@ test("phase E: missing interview → Incomplete, no final category", async (t) =
 
   const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
   assert.equal(profile.status, "Incomplete");
+  assert.equal(profile.statusLabel, "Assessment Incomplete");
   assert.equal(profile.isFinal, false, "an Incomplete profile is provisional, not final");
+  // P0: a missing interview means no verified category, however high
+  // the renormalised blend over coding + evidence is.
+  assert.equal(profile.verifiedCategory, null);
+  assert.equal(profile.overallCategory, null);
+  assert.ok(profile.provisionalScore !== null, "the provisional blend stays visible");
+  assert.equal(profile.interviewCoverage, null, "no interview component, no coverage");
   for (const c of profile.competencies) {
     assert.equal(c.interviewScore, null);
     assert.ok(c.sourcesMissing.includes("interview"));
@@ -410,6 +430,10 @@ test("phase E: missing evidence → Insufficient Evidence, scores never fabricat
   const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
   assert.equal(profile.status, "Insufficient Evidence");
   assert.equal(profile.isFinal, false);
+  // P0: this is the live-E2E shape (high coding + interview, no
+  // evidence) — it must never again carry a verified L3.
+  assert.equal(profile.verifiedCategory, null);
+  assert.equal(profile.overallCategory, null);
   for (const c of profile.competencies) {
     assert.equal(c.status, "Insufficient Evidence");
     assert.equal(c.score, null, "no score is fabricated from thin evidence");
@@ -427,8 +451,11 @@ test("phase E: no sources at all → every competency Not Assessed, overall null
 
   const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
   assert.equal(profile.status, "Incomplete");
+  assert.equal(profile.statusLabel, "Not Assessed", "no source at all displays as Not Assessed");
   assert.equal(profile.overallScore, null);
+  assert.equal(profile.provisionalScore, null, "Not Assessed is null, never a silent 0");
   assert.equal(profile.overallCategory, null);
+  assert.equal(profile.verifiedCategory, null);
   for (const c of profile.competencies) {
     assert.equal(c.status, "Not Assessed");
     assert.equal(c.score, null, "never a silent zero");
@@ -443,7 +470,11 @@ test("phase E: coding below the practical minimum → capped at L2, status Pract
   t.after(() => cleanupSeed(seed));
   await seedChallenge(seed.assessmentId);
   await seedEvaluation(seed.assessmentId, 39);
-  await seedEvidence(seed.candidateId, seed.assessmentId, 95);
+  // Evidence 100 (not 95): the uncapped blend must clear 60 so the cap
+  // is actually exercised — with the deterministic mock interview at
+  // ~71.6, evidence 95 leaves the blend at 59.98, just under the L3
+  // line, and the cap would be vacuous. 100 lifts it to ~61.
+  await seedEvidence(seed.candidateId, seed.assessmentId, 100);
   const interviewId = await runFullInterview(seed);
 
   const { profile } = await computeCompetencyProfileForAssessment(seed.assessmentId);
@@ -454,7 +485,12 @@ test("phase E: coding below the practical minimum → capped at L2, status Pract
     (profile.overallScore as number) >= 60,
     `uncapped blend would be Job Ready (got ${profile.overallScore})`,
   );
-  assert.equal(profile.overallCategory, "L2", "Job Ready / Strong are blocked by the cap");
+  // P0: the provisional band is capped at L2, but the cap is NOT a
+  // verified category — the practical minimum failed.
+  assert.equal(profile.provisionalCategory, "L2", "Job Ready / Strong are blocked by the cap");
+  assert.equal(profile.provisionalScore, profile.overallScore);
+  assert.equal(profile.overallCategory, null);
+  assert.equal(profile.verifiedCategory, null);
   for (const c of profile.competencies) {
     assert.equal(c.practicalMinimumMet, false);
   }
@@ -654,6 +690,8 @@ test("phase E: unauthorized recruiter/candidate access is rejected; owning recru
   // No interview yet: renormalised blend over coding + evidence only.
   assert.equal(asRecruiter.overallScore, 85);
   assert.equal(asRecruiter.status, "Incomplete");
+  assert.equal(asRecruiter.verifiedCategory, null, "no interview → no verified category");
+  assert.equal(asRecruiter.provisionalScore, 85);
   const asCandidate = await getCompetencyProfileForCandidate({
     assessmentId: seed.assessmentId,
     candidateId: seed.candidateId,

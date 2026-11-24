@@ -39,6 +39,10 @@ function fullScores(
       evidenceScore: evidence,
       evidenceCount,
     })),
+    // The 7-question interview fully evaluated (see
+    // PARTIAL_INTERVIEW_POLICY): without complete coverage no profile
+    // in these tests could ever earn a verified category.
+    interviewCoverage: { questionsScored: 7, questionsRequired: 7, pendingEvaluations: 0 },
   };
 }
 
@@ -139,12 +143,22 @@ test("overall score uses S = C*0.50 + I*0.30 + E*0.20 (hand-computed 78)", () =>
   assert.deepEqual(result.componentScores, { coding: 80, interview: 60, evidence: 100 });
   assert.equal(result.overallCategory, "L3");
   assert.equal(result.overallCategoryLabel, "Job Ready");
+  // All mandatory conditions hold here, so the provisional band IS the
+  // verified category — and the two agree exactly.
+  assert.equal(result.provisionalScore, 78);
+  assert.equal(result.provisionalCategory, "L3");
+  assert.equal(result.verifiedCategory, "L3");
+  assert.equal(result.verifiedCategoryLabel, "Job Ready");
+  assert.equal(result.statusLabel, "Complete");
+  assert.equal(result.classificationRuleVersion, "provisional-vs-verified-v1");
+  assert.equal(result.interviewCoverage?.complete, true);
   assert.equal(result.status, "Complete");
   assert.equal(result.confidence, "high");
   assert.equal(result.evidenceCoveragePercent, 100);
   for (const c of result.competencies) {
     assert.equal(c.score, 78);
     assert.equal(c.category, "L3");
+    assert.equal(c.verifiedCategory, "L3", "fully assessed competency has a verified category");
     assert.equal(c.status, "Assessed");
   }
 });
@@ -167,10 +181,12 @@ test("weight calculation: 70/30 weighted competencies give 70, not the plain mea
       { competencyId: "t-a", codingScore: 100, interviewScore: 100, evidenceScore: 100, evidenceCount: 1 },
       { competencyId: "t-b", codingScore: 0, interviewScore: 0, evidenceScore: 0, evidenceCount: 1 },
     ],
+    interviewCoverage: { questionsScored: 7, questionsRequired: 7, pendingEvaluations: 0 },
   });
   // 100*0.7 + 0*0.3 = 70 (a plain mean would give 50).
   assert.equal(result.overallScore, 70);
   assert.equal(result.overallCategory, "L3");
+  assert.equal(result.verifiedCategory, "L3");
 });
 
 // ── Missing source / insufficient evidence / not assessed ─────────────────
@@ -183,10 +199,21 @@ test("missing source: coding+interview only -> Incomplete, renormalised, never a
   // (80*0.5 + 60*0.3) / 0.8 = 58/0.8 = 72.5 — evidence is NOT scored as 0.
   assert.equal(result.overallScore, 72.5);
   assert.equal(result.status, "Incomplete");
-  assert.equal(result.overallCategory, "L3");
+  assert.equal(result.statusLabel, "Assessment Incomplete");
+  // P0 fix: the renormalised 72.5 stays visible as a PROVISIONAL score,
+  // but it is NOT a verified L3 — a missing source means no verified
+  // category, however high the provisional number is.
+  assert.equal(result.provisionalScore, 72.5);
+  assert.equal(result.provisionalCategory, "L3");
+  assert.equal(result.overallCategory, null);
+  assert.equal(result.overallCategoryLabel, null);
+  assert.equal(result.verifiedCategory, null);
+  assert.equal(result.verifiedCategoryLabel, null);
   for (const c of result.competencies) {
     assert.equal(c.score, 72.5);
     assert.equal(c.status, "Incomplete");
+    assert.equal(c.category, "L3", "per-competency band stays provisional");
+    assert.equal(c.verifiedCategory, null, "incomplete competency has no verified category");
     assert.deepEqual(c.sourcesMissing, ["evidence"]);
   }
 });
@@ -197,10 +224,14 @@ test("insufficient evidence: fewer items than required -> score null, never fabr
   assert.equal(result.status, "Insufficient Evidence");
   assert.equal(result.overallScore, null);
   assert.equal(result.overallCategory, null);
+  assert.equal(result.provisionalScore, null);
+  assert.equal(result.provisionalCategory, null);
+  assert.equal(result.verifiedCategory, null);
   assert.equal(result.confidence, "low");
   for (const c of result.competencies) {
     assert.equal(c.score, null);
     assert.equal(c.category, null);
+    assert.equal(c.verifiedCategory, null);
     assert.equal(c.status, "Insufficient Evidence");
     assert.equal(c.evidenceProvided, 1);
     assert.equal(c.evidenceRequired, 2);
@@ -217,10 +248,16 @@ test("skill not assessed: omitted competency -> Not Assessed with null score/cat
   assert.equal(missing.score, null);
   assert.equal(missing.category, null);
   assert.equal(result.status, "Incomplete");
+  assert.equal(result.statusLabel, "Assessment Incomplete");
   assert.equal(result.evidenceCoveragePercent, 80);
   // The other four still score: 80*0.5+70*0.3+90*0.2 = 79.
   assert.equal(result.overallScore, 79);
-  assert.equal(result.overallCategory, "L3");
+  // P0 fix: 79 is provisional only — one competency was never assessed,
+  // so there is no verified L3.
+  assert.equal(result.provisionalScore, 79);
+  assert.equal(result.provisionalCategory, "L3");
+  assert.equal(result.overallCategory, null);
+  assert.equal(result.verifiedCategory, null);
 });
 
 test("no evidence at all -> overall null, Incomplete, low confidence", () => {
@@ -231,7 +268,11 @@ test("no evidence at all -> overall null, Incomplete, low confidence", () => {
   });
   assert.equal(result.overallScore, null);
   assert.equal(result.overallCategory, null);
+  assert.equal(result.provisionalScore, null, "Not Assessed is null, never a silent 0");
+  assert.equal(result.provisionalCategory, null);
+  assert.equal(result.verifiedCategory, null);
   assert.equal(result.status, "Incomplete");
+  assert.equal(result.statusLabel, "Not Assessed", "no source at all displays as Not Assessed");
   assert.equal(result.evidenceCoveragePercent, 0);
   assert.equal(result.confidence, "low");
   assert.ok(result.competencies.every((c) => c.status === "Not Assessed"));
@@ -245,8 +286,15 @@ test("practical minimum: coding 30 blocks Job Ready/Strong -> Practical Threshol
   assert.equal(result.componentScores.coding, 30);
   assert.equal(result.overallScore, 60);
   assert.equal(result.status, "Practical Threshold Not Met");
-  assert.equal(result.overallCategory, "L2");
-  assert.equal(result.overallCategoryLabel, "Developing");
+  assert.equal(result.statusLabel, "Practical Threshold Not Met");
+  // P0 fix: the blend is still visible as a provisional figure, capped
+  // at L2 — but the practical minimum failed, so there is NO verified
+  // category (not even the capped L2).
+  assert.equal(result.provisionalScore, 60);
+  assert.equal(result.provisionalCategory, "L2");
+  assert.equal(result.provisionalCategoryLabel, "Developing");
+  assert.equal(result.overallCategory, null);
+  assert.equal(result.verifiedCategory, null);
 });
 
 test("practical minimum: coding exactly 40 passes (boundary)", () => {
@@ -254,6 +302,7 @@ test("practical minimum: coding exactly 40 passes (boundary)", () => {
   assert.equal(result.status, "Complete");
   assert.equal(result.overallScore, 65);
   assert.equal(result.overallCategory, "L3");
+  assert.equal(result.verifiedCategory, "L3", "minimum met + all sources complete → verified");
 });
 
 test("practical minimum is configurable per computation", () => {
@@ -263,6 +312,7 @@ test("practical minimum is configurable per computation", () => {
   });
   assert.equal(result.status, "Complete");
   assert.equal(result.overallCategory, "L3");
+  assert.equal(result.verifiedCategory, "L3");
   assert.equal(result.frameworkSnapshot.practicalMinimumCodingScore, 25);
 });
 
@@ -282,6 +332,7 @@ test("no double-counting: one evidence id in both sources is counted once", () =
       codingEvidenceIds: ["ev-1", "ev-2"],
       evidenceIds: ["ev-1", "ev-3"],
     })),
+    interviewCoverage: { questionsScored: 7, questionsRequired: 7, pendingEvaluations: 0 },
   };
   const result = computeCompetencyProfile(input);
   for (const c of result.competencies) {

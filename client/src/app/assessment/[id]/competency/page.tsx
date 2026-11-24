@@ -137,9 +137,12 @@ function CompetencyContent() {
           </p>
           <p className="st-panel-desc" style={{ marginTop: 8 }}>
             If a source is still missing, the profile is still computed — but it
-            is marked Incomplete or Insufficient Evidence and its category stays
-            provisional until the missing sources complete. Nothing is invented,
-            and no score is ever a silent zero.
+            is marked “Assessment Incomplete” or “Insufficient Evidence” and
+            carries only a provisional score: no verified competency
+            category is assigned until every source is complete, every
+            competency meets its minimum evidence, the practical coding
+            minimum is met and the interview is fully evaluated. Nothing
+            is invented, and no score is ever a silent zero.
           </p>
         </section>
       ) : profile ? (

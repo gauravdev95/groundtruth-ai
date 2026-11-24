@@ -15,7 +15,10 @@ A role-based competency model that turns three independent evidence
 sources — the coding evaluation, the AI interview, and the profile
 evidence (projects, coding-platform profiles, verified skills) — into
 one comparable per-competency profile per candidate, per role, with a
-single overall score and an L1–L4 proficiency band.
+provisional overall score and — only when every mandatory condition
+holds — a verified L1–L4 proficiency category. A provisional band is
+never presented as a verified category; see
+`docs/SCORING_METHODOLOGY.md` §5.
 
 ## Roles (7) and competencies (35)
 
@@ -67,9 +70,21 @@ without changing the evidence pipeline.
    `docs/SCORING_METHODOLOGY.md` for the full formula, safeguards and
    audit fields).
 5. **Status:** `Complete` (all three sources), `Incomplete` (missing
-   interview or coding), `Insufficient Evidence` (missing evidence or
-   too little signal), `Not Assessed` (no sources at all). A profile is
-   never silently filled with zeros.
+   interview or coding — displayed as "Assessment Incomplete"),
+   `Insufficient Evidence` (missing evidence or too little signal),
+   `Not Assessed` (no sources at all — displayed when nothing was
+   assessed). A profile is never silently filled with zeros.
+6. **Classification:** the blend gives a **provisional score** and a
+   **provisional band** (capped at L2 when the practical minimum
+   fails). A **verified category** is assigned only when every
+   mandatory condition holds — all sources complete, minimum evidence
+   per competency, practical coding minimum met, and the interview
+   fully evaluated (every required original question scored; a
+   provisional interview score is shown only with its coverage, e.g.
+   "provisional — 6 of 7 questions scored"). Otherwise the profile
+   carries its provisional score and NO verified category. See
+   `docs/SCORING_METHODOLOGY.md` §5 for the full policy
+   (`provisional-vs-verified-v1`) and the partial-interview policy.
 
 ## Storage and lifecycle
 
@@ -95,13 +110,17 @@ without changing the evidence pipeline.
 ## Where it is shown
 
 - **Candidate:** `/assessments/:id/competency` — role, framework
-  version, overall score + band, per-competency bars, C/I/E
-  breakdown, strengths and improvement areas, a verified-profile
-  panel, and a "how this is calculated" link.
-- **Recruiter:** competency chip (band + label only, e.g.
-  "L3 Job Ready · Insufficient Evidence") on the applications list,
-  pipeline and dashboard; full profile + assessment history on the
-  application detail page; interview breakdown on the evidence page.
+  version, provisional score or verified score, verified category
+  (only when verified) or provisional band explicitly marked
+  Provisional, per-competency bars, C/I/E breakdown, strengths and
+  improvement areas, a verified-profile panel, and a "how this is
+  calculated" link.
+- **Recruiter:** competency chip (verified band + label only when
+  verified, e.g. "64 · L3 Job Ready"; otherwise "Provisional 64 ·
+  Insufficient Evidence" — a number with its status, never a band
+  presented as verified) on the applications list, pipeline and
+  dashboard; full profile + assessment history on the application
+  detail page; interview breakdown on the evidence page.
   Chips are never shown for candidates with no computed profile.
 
 ## What it is not

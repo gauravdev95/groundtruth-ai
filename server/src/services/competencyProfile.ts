@@ -7,8 +7,10 @@ import { resolveRoleForCandidate } from "./interview";
 import {
   computeCompetencyProfile,
   getFramework,
+  profileStatusLabel,
   type CompetencyEvidenceInput,
   type CompetencyProfileResult,
+  type InterviewCoverage,
   type ProfileStatus,
 } from "./competencyScoringService";
 import type { RoleCompetency } from "../config/competencyFramework";
@@ -45,8 +47,13 @@ import type { RoleCompetency } from "../config/competencyFramework";
 // rejects or hires anyone — recruiters decide. The profile carries an
 // explicit `isFinal` flag: only Complete and Practical Threshold Not Met
 // are final; Incomplete / Insufficient Evidence profiles are
-// provisional drafts (the category shown is provisional until the
-// missing sources complete).
+// provisional drafts. Provisional vs verified (classification rule
+// `provisional-vs-verified-v1`, see competencyScoringService): a draft
+// carries a PROVISIONAL score/category only — `verifiedCategory` is
+// null until every mandatory condition holds (all sources complete,
+// minimum evidence per competency, practical coding minimum met, and
+// the interview fully evaluated per PARTIAL_INTERVIEW_POLICY). A
+// renormalised number is never presented as a verified L3/L4.
 // Deterministic + idempotent: the same source snapshot always produces
 // the same stored row (inputs_hash). Re-running compute with unchanged
 // inputs returns the stored row; with changed inputs it refreshes a
@@ -81,9 +88,31 @@ export interface StoredCompetencyProfile {
   roleResolvedFrom: "interview" | "explicit" | "profile" | "default";
   frameworkVersion: string;
   overallScore: number | null;
+  /** PROVISIONAL overall score (renormalised blend). Same value as
+   *  overallScore, named so the UI can label it honestly. */
+  provisionalScore: number | null;
+  /** PROVISIONAL category of the provisional score (capped at L2 when
+   *  the practical minimum fails). Never a verified result. */
+  provisionalCategory: string | null;
+  provisionalCategoryLabel: string | null;
+  /** VERIFIED category — null unless every mandatory condition holds
+   *  (see competencyScoringService.evaluateVerifiedCategory). This is
+   *  what the `overall_category` column stores. */
   overallCategory: string | null;
   overallCategoryLabel: string | null;
+  verifiedCategory: string | null;
+  verifiedCategoryLabel: string | null;
   status: ProfileStatus;
+  /** Display label for `status` ("Assessment Incomplete" for stored
+   *  "Incomplete"; "Not Assessed" when no source exists at all). */
+  statusLabel: string;
+  /** Classification rule that produced this profile (see
+   *  CLASSIFICATION_RULE_VERSION in competencyScoringService). */
+  classificationRuleVersion: string;
+  /** Interview completeness per PARTIAL_INTERVIEW_POLICY, as evaluated
+   *  when this profile was computed. Null when no interview component
+   *  exists. */
+  interviewCoverage: CompetencyProfileResult["interviewCoverage"];
   /** True only for Complete / Practical Threshold Not Met. Until then
    *  the category is provisional and the profile is not a final result. */
   isFinal: boolean;
@@ -193,6 +222,13 @@ interface CollectedSources {
     finalScore: number | null;
     roleId: string | null;
     competencyScores: Map<string, number>;
+    /**
+     * Question-level coverage from the stored report, per
+     * PARTIAL_INTERVIEW_POLICY. Null when the report carries no
+     * per-question detail — the interview is then unverified and
+     * cannot support a verified category.
+     */
+    coverage: InterviewCoverage | null;
   } | null;
   /** Evidence items per competency id. */
   evidenceByCompetency: Map<string, EvidenceItem[]>;
@@ -266,6 +302,29 @@ async function collectSources(
           competencyScores.set(entry.competencyId, entry.score);
         }
       }
+      // Question-level coverage, per PARTIAL_INTERVIEW_POLICY (the
+      // single definition lives in competencyScoringService): the
+      // report's perQuestion rows are the REQUIRED ORIGINAL questions
+      // (follow-ups are nested inside them, never counted separately).
+      // A final interview score exists only when every one of them has
+      // a scored evaluation; anything less is provisional, stated with
+      // its coverage. A report without per-question detail leaves the
+      // interview unverified (coverage null).
+      const perQuestion = (report?.perQuestion as
+        | { score?: unknown; status?: unknown }[]
+        | undefined) ?? null;
+      const coverage: InterviewCoverage | null = perQuestion
+        ? {
+            questionsScored: perQuestion.filter(
+              (q) => q && typeof q.score === "number",
+            ).length,
+            questionsRequired: perQuestion.length,
+            pendingEvaluations:
+              typeof report?.pendingEvaluations === "number"
+                ? (report.pendingEvaluations as number)
+                : perQuestion.filter((q) => q && q.status === "pending_evaluation").length,
+          }
+        : null;
       interviewSource = {
         id: interviewId,
         finalScore:
@@ -278,6 +337,7 @@ async function collectSources(
           (reportRow.rows[0]?.role_id as string | undefined) ??
           ((report?.roleId as string | undefined) ?? null),
         competencyScores,
+        coverage,
       };
     }
   }
@@ -428,6 +488,36 @@ function deriveStrengthsAndImprovements(
 function rowToStoredProfile(row: Record<string, unknown>): StoredCompetencyProfile {
   const result = row.result as Record<string, unknown>;
   const profile = result.profile as CompetencyProfileResult;
+  const status = String(row.status) as ProfileStatus;
+  // Rows stored BEFORE the provisional-vs-verified rule carry only the
+  // old overallCategory (a provisional band presented as the category).
+  // Reinterpret them honestly instead of trusting the old label: the
+  // verified category is the stored category ONLY for a Complete
+  // profile; every other old row has no verified category, and its
+  // stored category becomes the provisional one. The stored COLUMN
+  // (overall_category) is the authority for old rows — the old result
+  // JSON does not reliably carry the category (see the Phase F test
+  // fixture, which omits it). New rows carry the explicit fields in
+  // the JSON and need no fallback. (Read through a partial record: a
+  // stored JSON may predate the new fields.)
+  const legacy = profile as unknown as Partial<CompetencyProfileResult>;
+  const storedColumnCategory = (row.overall_category as string | null) ?? null;
+  const hasVerifiedField = typeof legacy.verifiedCategory !== "undefined";
+  const verifiedCategory = hasVerifiedField
+    ? (profile.verifiedCategory as string | null)
+    : status === "Complete"
+      ? storedColumnCategory
+      : null;
+  const verifiedCategoryLabel = hasVerifiedField
+    ? (profile.verifiedCategoryLabel as string | null)
+    : verifiedCategory === null
+      ? null
+      : profile.overallCategoryLabel;
+  const hasProvisionalField = typeof legacy.provisionalCategory !== "undefined";
+  const provisionalCategory = hasProvisionalField
+    ? (profile.provisionalCategory as string | null)
+    : storedColumnCategory;
+  const hasAnyEvidence = profile.competencies.some((c) => c.status !== "Not Assessed");
   return {
     id: String(row.id),
     assessmentId: String(row.assessment_id),
@@ -439,10 +529,27 @@ function rowToStoredProfile(row: Record<string, unknown>): StoredCompetencyProfi
     roleResolvedFrom: (result.roleResolvedFrom as StoredCompetencyProfile["roleResolvedFrom"]) ?? "default",
     frameworkVersion: String(row.framework_version),
     overallScore: row.overall_score === null ? null : Number(row.overall_score),
-    overallCategory: (row.overall_category as string | null) ?? null,
-    overallCategoryLabel: profile.overallCategoryLabel,
-    status: String(row.status) as ProfileStatus,
-    isFinal: FINAL_PROFILE_STATUSES.includes(String(row.status) as ProfileStatus),
+    provisionalScore:
+      (profile.provisionalScore as number | null | undefined) ??
+      (row.overall_score === null ? null : Number(row.overall_score)),
+    provisionalCategory:
+      (profile.provisionalCategory as string | null | undefined) ??
+      provisionalCategory,
+    provisionalCategoryLabel:
+      (profile.provisionalCategoryLabel as string | null | undefined) ??
+      profile.overallCategoryLabel,
+    overallCategory: verifiedCategory,
+    overallCategoryLabel: verifiedCategoryLabel,
+    verifiedCategory,
+    verifiedCategoryLabel,
+    status,
+    statusLabel:
+      (profile.statusLabel as string | undefined) ?? profileStatusLabel(status, hasAnyEvidence),
+    classificationRuleVersion:
+      (profile.classificationRuleVersion as string | undefined) ??
+      "pre-provisional-vs-verified (overallCategory was provisional)",
+    interviewCoverage: (profile.interviewCoverage as StoredCompetencyProfile["interviewCoverage"]) ?? null,
+    isFinal: FINAL_PROFILE_STATUSES.includes(status),
     componentScores: profile.componentScores,
     competencies: profile.competencies,
     evidenceCoveragePercent: profile.evidenceCoveragePercent,
@@ -550,6 +657,10 @@ export async function computeCompetencyProfileForAssessment(
     roleId,
     frameworkVersion,
     competencies: inputs,
+    // Interview completeness per PARTIAL_INTERVIEW_POLICY — the single
+    // policy definition lives in competencyScoringService; this is its
+    // one production input (question coverage from the stored report).
+    interviewCoverage: sources.interview?.coverage ?? null,
   });
   const { strengths, improvementAreas } = deriveStrengthsAndImprovements(result);
   const evidenceReferences: CompetencyEvidenceReference[] = role.competencies.map(
@@ -590,6 +701,10 @@ export async function computeCompetencyProfileForAssessment(
               id: sources.interview.id,
               finalScore: sources.interview.finalScore,
               competencyScores: [...sources.interview.competencyScores.entries()].sort(),
+              // Coverage gates the verified category — it is part of the
+              // inputs fingerprint, so a profile cannot silently keep a
+              // verified category after its interview coverage changed.
+              coverage: sources.interview.coverage,
             }
           : null,
         evidence: role.competencies.map((comp) => ({

@@ -27,7 +27,8 @@ generate → start (intro) → readiness gate → Q1 … Q7 → finish → repor
    `scoring_rubric`, `max_time_seconds`, `context`, `framework_version`,
    `source: "pre_generated"`. The response returns
    `{interview, questionCount: 7, roleId, frameworkVersion,
-   generationProvider, generationMethod}` **only** — it does not
+   generationProvider, generationMethod, generationModel,
+   generationFailure}` **only** — it does not
    contain question text, expected points or rubrics (Phase G fix; see
    §"Answer-key protection").
 2. **Start** — `POST /api/interviews/:id/session/start`. Session status
@@ -128,14 +129,62 @@ Per-question classification: Strong 60–100, Partial 40–59, Missed
 blend (`S = C×0.50 + I×0.30 + E×0.20`), bands and safeguards are in
 `docs/SCORING_METHODOLOGY.md`.
 
+## Question generation (live refine + deterministic bank)
+
+- The 7 questions are built deterministically first
+  (`buildPhaseCQuestions`): Q1–Q5 cover all 5 role competencies, Q6
+  targets the weakest competency, Q7 is a project question on the
+  highest-weight competency. Every question carries its competency ID,
+  question type, difficulty, expected answer points, scoring rubric,
+  project reference where relevant, and time limit — and is persisted
+  before the interview starts.
+- **Three question types.** The set is never seven variations of one
+  question: each question is `project_specific` (grounded in the
+  candidate's actual submitted files / challenge), `conceptual` (the
+  competency's underlying concept), or `engineering_scenario` (a
+  situation to reason through), and all three types are present. The
+  expected points are built per competency (its own L3 rubric + skills),
+  so no two questions share the same expected-points text. A question
+  references only the actual submitted files / challenge, or is generic
+  to its competency — code is never invented or attributed without
+  evidence.
+- **Live refine.** When a live LLM is configured, it may only refine the
+  question wording. The call uses `jsonMode` (the client sends
+  `response_format: {type: "json_object"}` — the strictest shape this
+  client supports) and the prompt pins the exact expected JSON object:
+  `{"schemaVersion": "refined-questions-v1", "questions":
+  [{"competencyId", "question", "questionType", "projectReference"}]}`
+  — a bare array cannot be returned in `json_object` mode, which is
+  what the old prompt asked for. The validator is strict: exactly 7
+  questions, same order, same `competencyId` / `questionType` /
+  `projectReference` as the draft, no extra or missing required fields.
+- **No silent fallback.** `generationProvider` is `"live"` only when the
+  live refine response actually validated; otherwise it is
+  `"deterministic"` (the deterministic bank — not the mock provider,
+  which is a different thing) and `generationModel` is null. A failed
+  refinement is logged as a structured line
+  (`[interview] question refinement failed, …`) carrying provider,
+  model, HTTP status, schema version, missing/extra field names,
+  validation error codes, duration, and retry count — never question
+  text or candidate info — and the same record is stored as
+  `generationFailure` on the result and on every persisted question's
+  context (`kind` is one of `validation` / `timeout` / `auth` /
+  `provider` / `invalid_json` / `not_configured`).
+- **Timeouts.** A refine call is bounded by `AI_TIMEOUT_MS` (default
+  120 s — the old 30 s default aborted genuine calls on this egress;
+  see `docs/ENVIRONMENT.md` §"LLM timeouts and retries"). A timeout is
+  recorded as `generationFailure.kind: "timeout"`; a 401/403 as `"auth"`.
+
 ## Mock labelling and failure handling
 
 - **Mock is labelled, never hidden.** When no live AI is configured
   (`AI_MOCK=true` locally, or no `AI_API_KEY` / `AI_MODEL`), the
   provider is the deterministic mock and the UI shows a "Mock
   interview — scoring is deterministic, not a live AI judgement"
-  label; the report stores `generationProvider: "mock"` /
-  `evaluationProvider: "mock"`.
+  label; the report stores `generationProvider: "deterministic"` /
+  `evaluationProvider: "mock"`. (Question generation and answer
+  evaluation label differently: generation uses `"deterministic"` for
+  the question bank, evaluation uses `"mock"` for the mock scorer.)
 - **Live-AI failure is fail-loud.** If the live LLM call fails while
   scoring an answer, the answer is kept with evaluation **pending**
   and **no score is substituted**. The interview continues; the
@@ -150,7 +199,8 @@ returned the full question rows — all 7 question texts plus
 `expected_points` and `scoring_rubric` — to the candidate before the
 session started, defeating the one-question-at-a-time design.
 Fixed: the route returns only `{interview, questionCount, roleId,
-frameworkVersion, generationProvider, generationMethod}` via
+frameworkVersion, generationProvider, generationMethod, generationModel,
+generationFailure}` via
 `toPublicGenerateResult` (`server/src/services/interview.ts`). The
 session GET path was already correctly stripped (`toPublicQuestion`).
 Covered by a unit test (`tests/interview-session.test.ts`, "phase G:

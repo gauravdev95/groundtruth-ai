@@ -1,6 +1,11 @@
 import { pool } from "../config/db";
 import { ApiError } from "../middleware/errorHandler";
-import { chatJson, llmConfigured } from "./llm";
+import {
+  chatCompletion,
+  stripJsonFences,
+  getLlmUsageLog,
+  llmConfigured,
+} from "./llm";
 import { loadAssessmentById } from "./assessments";
 import { listEvents, buildActivitySummary } from "./monitoring";
 import { notifyCandidate } from "./notifications";
@@ -15,6 +20,15 @@ import { notifyCandidate } from "./notifications";
 // without it they use a capped deterministic heuristic and the evaluation
 // is flagged human_review_recommended with low confidence. Monitoring data
 // is contextual evidence only — it never directly determines the score.
+//
+// P0 (24 Nov 2026): the qualitative LLM review is STRICTLY validated
+// (see validateQualitativeReview). A live review that fails validation
+// NEVER becomes silent 0s and NEVER silently falls back to the heuristic:
+// the qualitative categories are recorded as null (failed), the overall
+// score is computed ONLY from the verified dimensions (functional +
+// quality, renormalised), human_review_recommended is set, and a
+// structured failure record is stored in evidence.qualitativeFailure.
+// See docs/SCORING_METHODOLOGY.md §2.1 for the policy.
 
 export const EVALUATION_WEIGHTS = {
   functional: 0.3,
@@ -23,6 +37,43 @@ export const EVALUATION_WEIGHTS = {
   understanding: 0.15,
   testing: 0.15,
 } as const;
+
+/** How the qualitative categories in a report were produced. */
+export type QualitativeMethod =
+  | "live-ai"
+  | "deterministic-heuristic"
+  | "failed";
+
+export type OverallBasis = "all-dimensions" | "verified-dimensions-only";
+
+/** Structured record of a failed live qualitative review. Safe
+ *  diagnostics only: provider, model, HTTP status, schema version,
+ *  missing/invalid/unknown field names, validation error codes,
+ *  duration and retry count. NEVER raw candidate answers, prompts,
+ *  or repo contents. */
+export interface QualitativeFailureRecord {
+  code: QualitativeFailureCode;
+  schemaVersion: string;
+  provider: "live" | "mock" | null;
+  model: string | null;
+  httpStatus: number | null;
+  missingFields: string[];
+  invalidFields: { field: string; reason: string }[];
+  unknownScoreFields: string[];
+  durationMs: number;
+  retryCount: number | null;
+  /** Short safe detail (no prompt/response content). */
+  detail: string;
+}
+
+export type QualitativeFailureCode =
+  | "invalid_json"
+  | "schema_validation_failed"
+  | "timeout"
+  | "provider_unavailable"
+  | "provider_error"
+  | "authentication_failed"
+  | "empty_response";
 
 export interface EvaluationReport {
   id: string;
@@ -40,7 +91,11 @@ export interface EvaluationReport {
   confidence: number;
   humanReviewRecommended: boolean;
   aiAvailable: boolean;
-  qualitativeMethod: "llm" | "deterministic-heuristic";
+  qualitativeMethod: QualitativeMethod;
+  /** Non-null only when qualitativeMethod === "failed". */
+  qualitativeFailure: QualitativeFailureRecord | null;
+  /** "verified-dimensions-only" when the qualitative review failed. */
+  overallBasis: OverallBasis;
   status: string;
 }
 
@@ -120,30 +175,437 @@ function securityScan(files: Record<string, string>): string[] {
   return [...new Set(findings)];
 }
 
-const QualitativeSchema = (u: unknown): {
+/** Schema version of the qualitative LLM review contract. Bumped whenever
+ *  the expected field names, types or ranges change; stored on every
+ *  failure record and in evaluation evidence so a stored report can
+ *  always be audited against the contract it was validated with. */
+export const QUALITATIVE_SCHEMA_VERSION = "1.0.0";
+
+/** Exact JSON contract the LLM must return. Embedded verbatim in the
+ *  review prompt (see QUALITATIVE_JSON_SCHEMA_TEXT) so the model returns
+ *  the right keys — the live E2E run recorded 0s because the old prompt
+ *  never specified the key names and the old validator silently coerced
+ *  missing fields to 0. */
+export interface QualitativeReview {
   problemSolving: number;
   understanding: number;
   testing: number;
   strengths: string[];
   weaknesses: string[];
   improvements: string[];
-} => {
+}
+
+export const QUALITATIVE_JSON_SCHEMA_TEXT = `Return ONLY a JSON object with EXACTLY these keys (no extra score keys, no renamed keys):
+{
+  "problemSolving": <number 0-100>,
+  "understanding": <number 0-100>,
+  "testing": <number 0-100>,
+  "strengths": [<string>, ...],
+  "weaknesses": [<string>, ...],
+  "improvements": [<string>, ...]
+}
+Rules:
+- Every score MUST be a JSON number (not a string), finite, and between 0 and 100 inclusive.
+- All six keys are REQUIRED — omit none. A missing key is a failed review, not a zero.
+- Use EXACTLY these key names: "problemSolving" (not "problem_solving", "problemSolvingScore" or "problem-solving"), "understanding" (not "technicalUnderstanding", "technical_understanding" or "understandingScore"), "testing" (not "testingScore", "testing_score" or "testScore").
+- Each of "strengths", "weaknesses" and "improvements" MUST be an array of strings (use an empty array only if there is genuinely nothing to report).`;
+
+const QUALITATIVE_SCORE_FIELDS = [
+  "problemSolving",
+  "understanding",
+  "testing",
+] as const;
+const QUALITATIVE_TEXT_FIELDS = [
+  "strengths",
+  "weaknesses",
+  "improvements",
+] as const;
+
+/** Wrong key names a model might use for the three scores. The presence
+ *  of ANY of these is a validation failure — a wrong name is never read
+ *  as the value of the correct field. */
+const QUALITATIVE_SCORE_ALIASES = [
+  "problem_solving",
+  "problem-solving",
+  "problemSolvingScore",
+  "problem_solving_score",
+  "technicalUnderstanding",
+  "technical_understanding",
+  "technical-understanding",
+  "techUnderstanding",
+  "understandingScore",
+  "understanding_score",
+  "testingScore",
+  "testing_score",
+  "testing-score",
+  "testScore",
+  "testingAndReliability",
+  "testing_and_reliability",
+] as const;
+
+export interface QualitativeValidationIssue {
+  field: string;
+  reason: string;
+}
+
+/** Thrown by validateQualitativeReview. Carries structured diagnostics
+ *  only (field names + error codes) — never the offending values, which
+ *  could contain model output. The diagnostics are also exposed as
+ *  `.failure` so chatJson-style callers can carry them on ApiError. */
+export class QualitativeValidationError extends Error {
+  readonly code = "schema_validation_failed" as const;
+  readonly missingFields: string[];
+  readonly invalidFields: QualitativeValidationIssue[];
+  readonly unknownScoreFields: string[];
+  readonly failure: {
+    code: string;
+    schemaVersion: string;
+    missingFields: string[];
+    invalidFields: QualitativeValidationIssue[];
+    unknownScoreFields: string[];
+  };
+
+  constructor(opts: {
+    missingFields: string[];
+    invalidFields: QualitativeValidationIssue[];
+    unknownScoreFields: string[];
+    notAnObject?: boolean;
+  }) {
+    const parts: string[] = [];
+    if (opts.notAnObject) parts.push("response is not a JSON object");
+    if (opts.missingFields.length)
+      parts.push(`missing=[${opts.missingFields.join(", ")}]`);
+    if (opts.invalidFields.length)
+      parts.push(
+        `invalid=[${opts.invalidFields.map((i) => `${i.field}:${i.reason}`).join(", ")}]`,
+      );
+    if (opts.unknownScoreFields.length)
+      parts.push(`unknown_score_fields=[${opts.unknownScoreFields.join(", ")}]`);
+    super(
+      `Qualitative review failed schema validation (${QUALITATIVE_SCHEMA_VERSION}): ${parts.join("; ") || "unknown reason"}`,
+    );
+    this.name = "QualitativeValidationError";
+    this.missingFields = opts.missingFields;
+    this.invalidFields = opts.invalidFields;
+    this.unknownScoreFields = opts.unknownScoreFields;
+    this.failure = {
+      code: this.code,
+      schemaVersion: QUALITATIVE_SCHEMA_VERSION,
+      missingFields: opts.missingFields,
+      invalidFields: opts.invalidFields,
+      unknownScoreFields: opts.unknownScoreFields,
+    };
+  }
+}
+
+/**
+ * STRICT validator for the qualitative LLM review. Missing required
+ * fields FAIL — they are never coerced to 0. Every score must be a
+ * finite JSON number in 0–100: null, strings (even numeric strings),
+ * NaN, Infinity, negatives and values >100 are all rejected. Wrong
+ * field names for the scores are rejected, not read as values.
+ * The three feedback arrays are required and must be string arrays.
+ */
+export function validateQualitativeReview(u: unknown): QualitativeReview {
+  if (typeof u !== "object" || u === null || Array.isArray(u)) {
+    throw new QualitativeValidationError({
+      missingFields: [
+        ...QUALITATIVE_SCORE_FIELDS,
+        ...QUALITATIVE_TEXT_FIELDS,
+      ],
+      invalidFields: [{ field: "(response)", reason: "not_an_object" }],
+      unknownScoreFields: [],
+      notAnObject: true,
+    });
+  }
   const o = u as Record<string, unknown>;
-  const num = (v: unknown): number => {
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-  };
-  const arr = (v: unknown): string[] =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  const missingFields: string[] = [];
+  const invalidFields: QualitativeValidationIssue[] = [];
+  const unknownScoreFields: string[] = [];
+  for (const alias of QUALITATIVE_SCORE_ALIASES) {
+    if (alias in o) unknownScoreFields.push(alias);
+  }
+  const scores = {} as Record<(typeof QUALITATIVE_SCORE_FIELDS)[number], number>;
+  for (const field of QUALITATIVE_SCORE_FIELDS) {
+    const v = o[field];
+    if (v === undefined) {
+      missingFields.push(field);
+      continue;
+    }
+    if (typeof v !== "number") {
+      invalidFields.push({ field, reason: "not_a_number" });
+      continue;
+    }
+    if (!Number.isFinite(v)) {
+      invalidFields.push({ field, reason: "not_finite" });
+      continue;
+    }
+    if (v < 0 || v > 100) {
+      invalidFields.push({ field, reason: "out_of_range" });
+      continue;
+    }
+    scores[field] = v;
+  }
+  const lists = {} as Record<(typeof QUALITATIVE_TEXT_FIELDS)[number], string[]>;
+  for (const field of QUALITATIVE_TEXT_FIELDS) {
+    const v = o[field];
+    if (v === undefined) {
+      missingFields.push(field);
+      continue;
+    }
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
+      invalidFields.push({ field, reason: "not_string_array" });
+      continue;
+    }
+    lists[field] = v as string[];
+  }
+  if (
+    missingFields.length > 0 ||
+    invalidFields.length > 0 ||
+    unknownScoreFields.length > 0
+  ) {
+    throw new QualitativeValidationError({
+      missingFields,
+      invalidFields,
+      unknownScoreFields,
+    });
+  }
   return {
-    problemSolving: num(o.problemSolving),
-    understanding: num(o.understanding),
-    testing: num(o.testing),
-    strengths: arr(o.strengths),
-    weaknesses: arr(o.weaknesses),
-    improvements: arr(o.improvements),
+    problemSolving: scores.problemSolving,
+    understanding: scores.understanding,
+    testing: scores.testing,
+    strengths: lists.strengths,
+    weaknesses: lists.weaknesses,
+    improvements: lists.improvements,
   };
-};
+}
+
+/** Thrown by requestQualitativeReview when the live review cannot be
+ *  produced or validated. `.record` is the structured failure record
+ *  stored on the evaluation — safe diagnostics only. */
+export class QualitativeReviewError extends Error {
+  readonly record: QualitativeFailureRecord;
+  constructor(record: QualitativeFailureRecord) {
+    super(`Qualitative review failed (${record.code}): ${record.detail}`);
+    this.name = "QualitativeReviewError";
+    this.record = record;
+  }
+}
+
+export interface QualitativeReviewInput {
+  challengeTitle: string | null;
+  acceptanceCriteria: string[];
+  functionalScore: number;
+  qualityScore: number;
+  qualityIssues: string[];
+  securityFindings: string[];
+  filesChanged: string[];
+  monitoring: {
+    testRuns: unknown;
+    compileErrors: unknown;
+    observations: unknown;
+  };
+}
+
+const QUALITATIVE_OPERATION = "evaluation-qualitative";
+
+/** Retry count of the most recent LLM call tagged with this operation,
+ *  read from the LLM usage log (the log records duration/retry-count
+ *  per call, including failures). Null when the log has no such entry
+ *  (e.g. the llm module was compiled without operation tagging). */
+function lastQualitativeRetryCount(): number | null {
+  const log = getLlmUsageLog();
+  for (let i = log.length - 1; i >= 0; i--) {
+    const entry = log[i] as unknown as
+      | { operation?: unknown; retryCount?: unknown }
+      | undefined;
+    if (entry?.operation === QUALITATIVE_OPERATION) {
+      return typeof entry.retryCount === "number" ? entry.retryCount : null;
+    }
+  }
+  return null;
+}
+
+function classifyLlmError(err: unknown): {
+  code: QualitativeFailureCode;
+  httpStatus: number | null;
+  detail: string;
+} {
+  const status =
+    err instanceof ApiError
+      ? err.status
+      : typeof (err as { status?: unknown } | null)?.status === "number"
+        ? ((err as { status: number }).status as number)
+        : null;
+  const message = err instanceof Error ? err.message : String(err);
+  if (/timed out/i.test(message))
+    // A timeout has no HTTP response: httpStatus stays null so the
+    // record can never be mistaken for a provider 5xx.
+    return { code: "timeout", httpStatus: null, detail: "LLM request timed out" };
+  if (status === 401 || status === 403 || /authentication failed/i.test(message))
+    return {
+      code: "authentication_failed",
+      httpStatus: status,
+      detail: "LLM authentication failed",
+    };
+  const httpMatch = message.match(/HTTP (\d{3})/);
+  const httpStatus = httpMatch ? Number(httpMatch[1]) : status;
+  if (httpStatus !== null) {
+    return {
+      code: httpStatus === 429 || httpStatus >= 500
+        ? "provider_unavailable"
+        : "provider_error",
+      httpStatus,
+      detail: `LLM provider error: HTTP ${httpStatus}`,
+    };
+  }
+  if (/empty response/i.test(message))
+    return { code: "empty_response", httpStatus: null, detail: "LLM provider returned an empty response" };
+  if (/rate limit/i.test(message))
+    return { code: "provider_unavailable", httpStatus: status, detail: "LLM rate limit exceeded" };
+  return { code: "provider_unavailable", httpStatus: status, detail: "LLM request failed" };
+}
+
+/**
+ * Runs ONE live qualitative review against the configured LLM and
+ * strictly validates the result. Uses chatCompletion (not chatJson)
+ * so provider/model metadata is available to the caller for the
+ * failure record. Throws QualitativeReviewError on ANY failure
+ * (transport, timeout, invalid JSON, schema validation) — never
+ * returns a partial or defaulted review.
+ */
+export async function requestQualitativeReview(
+  input: QualitativeReviewInput,
+): Promise<{
+  review: QualitativeReview;
+  provider: "live" | "mock";
+  model: string;
+  durationMs: number;
+  retryCount: number | null;
+}> {
+  const startedAt = Date.now();
+  const system =
+    "You are a senior engineering reviewer. Score ONLY from the evidence given (test results, code-quality signals, and the monitoring summary). Never invent test results. Return strict JSON.\n\n" +
+    QUALITATIVE_JSON_SCHEMA_TEXT;
+  const user = JSON.stringify({
+    challenge: input.challengeTitle,
+    acceptanceCriteria: input.acceptanceCriteria,
+    functionalScore: input.functionalScore,
+    qualityScore: input.qualityScore,
+    qualityIssues: input.qualityIssues,
+    securityFindings: input.securityFindings,
+    filesChanged: input.filesChanged,
+    monitoring: input.monitoring,
+  });
+  let result: Awaited<ReturnType<typeof chatCompletion>>;
+  try {
+    result = await chatCompletion({
+      system,
+      user,
+      jsonMode: true,
+      operation: QUALITATIVE_OPERATION,
+    });
+  } catch (err) {
+    const c = classifyLlmError(err);
+    throw new QualitativeReviewError({
+      code: c.code,
+      schemaVersion: QUALITATIVE_SCHEMA_VERSION,
+      provider: null,
+      model: null,
+      httpStatus: c.httpStatus,
+      missingFields: [],
+      invalidFields: [],
+      unknownScoreFields: [],
+      durationMs: Date.now() - startedAt,
+      retryCount: lastQualitativeRetryCount(),
+      detail: c.detail,
+    });
+  }
+  const durationMs = Date.now() - startedAt;
+  const retryCount = lastQualitativeRetryCount();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonFences(result.text));
+  } catch {
+    throw new QualitativeReviewError({
+      code: "invalid_json",
+      schemaVersion: QUALITATIVE_SCHEMA_VERSION,
+      provider: result.provider,
+      model: result.model,
+      httpStatus: null,
+      missingFields: [],
+      invalidFields: [],
+      unknownScoreFields: [],
+      durationMs,
+      retryCount,
+      detail: "LLM returned invalid JSON",
+    });
+  }
+  try {
+    const review = validateQualitativeReview(parsed);
+    return { review, provider: result.provider, model: result.model, durationMs, retryCount };
+  } catch (e) {
+    if (e instanceof QualitativeValidationError) {
+      throw new QualitativeReviewError({
+        code: "schema_validation_failed",
+        schemaVersion: QUALITATIVE_SCHEMA_VERSION,
+        provider: result.provider,
+        model: result.model,
+        httpStatus: null,
+        missingFields: e.missingFields,
+        invalidFields: e.invalidFields,
+        unknownScoreFields: e.unknownScoreFields,
+        durationMs,
+        retryCount,
+        detail: e.message,
+      });
+    }
+    throw e;
+  }
+}
+
+/**
+ * Overall score from category scores. When all five categories are
+ * present it is the fixed-weight sum. When the qualitative categories
+ * failed (null), the overall is computed ONLY from the verified
+ * dimensions (functional + quality) and renormalised by their combined
+ * weight (0.5) — the missing qualitative categories contribute nothing
+ * and are NEVER silently counted as 0.
+ */
+export function computeOverallScore(scores: {
+  functional: number;
+  quality: number;
+  problemSolving: number | null;
+  understanding: number | null;
+  testing: number | null;
+}): { overall: number; basis: OverallBasis } {
+  const qualitativePresent =
+    scores.problemSolving !== null &&
+    scores.understanding !== null &&
+    scores.testing !== null;
+  if (qualitativePresent) {
+    const overall =
+      Math.round(
+        (scores.functional * EVALUATION_WEIGHTS.functional +
+          scores.quality * EVALUATION_WEIGHTS.quality +
+          (scores.problemSolving as number) * EVALUATION_WEIGHTS.problemSolving +
+          (scores.understanding as number) * EVALUATION_WEIGHTS.understanding +
+          (scores.testing as number) * EVALUATION_WEIGHTS.testing) *
+          100,
+      ) / 100;
+    return { overall, basis: "all-dimensions" };
+  }
+  const verifiedWeight =
+    EVALUATION_WEIGHTS.functional + EVALUATION_WEIGHTS.quality;
+  const overall =
+    Math.round(
+      ((scores.functional * EVALUATION_WEIGHTS.functional +
+        scores.quality * EVALUATION_WEIGHTS.quality) /
+        verifiedWeight) *
+        100,
+    ) / 100;
+  return { overall, basis: "verified-dimensions-only" };
+}
 
 async function qualitativeByHeuristic(opts: {
   files: Record<string, string>;
@@ -241,41 +703,74 @@ export async function evaluateAssessment(
   const events = await listEventsFor(assessmentId);
   const monitoringSummary = buildActivitySummary(assessmentId, events);
   const aiAvailable = llmConfigured();
-  let qualitative: Awaited<ReturnType<typeof qualitativeByHeuristic>>;
-  let method: "llm" | "deterministic-heuristic" = "deterministic-heuristic";
+  let qualitative: QualitativeReview | null = null;
+  let method: QualitativeMethod = "deterministic-heuristic";
+  let qualitativeFailure: QualitativeFailureRecord | null = null;
+  let qualitativeProvider: string | null = null;
+  let qualitativeModel: string | null = null;
   if (aiAvailable) {
     try {
       const criteria = (challengeRow?.acceptance_criteria as string[] | null) ?? [];
-      qualitative = await chatJson(
-        {
-          system:
-            "You are a senior engineering reviewer. Score ONLY from the evidence given (test results, code-quality signals, and the monitoring summary). Never invent test results. Return strict JSON.",
-          user: JSON.stringify({
-            challenge: challengeRow?.title,
-            acceptanceCriteria: criteria,
-            functionalScore: functional,
-            qualityScore: quality.score,
-            qualityIssues: quality.issues,
-            securityFindings: security,
-            filesChanged: Object.keys(files).filter((k) => files[k] !== originalFiles[k]),
-            monitoring: {
-              testRuns: monitoringSummary.testRuns,
-              compileErrors: monitoringSummary.compileErrors,
-              observations: monitoringSummary.observations,
-            },
-          }),
-          jsonMode: true,
+      const res = await requestQualitativeReview({
+        challengeTitle: challengeRow?.title ?? null,
+        acceptanceCriteria: criteria,
+        functionalScore: functional,
+        qualityScore: quality.score,
+        qualityIssues: quality.issues,
+        securityFindings: security,
+        filesChanged: Object.keys(files).filter((k) => files[k] !== originalFiles[k]),
+        monitoring: {
+          testRuns: monitoringSummary.testRuns,
+          compileErrors: monitoringSummary.compileErrors,
+          observations: monitoringSummary.observations,
         },
-        QualitativeSchema,
-      );
-      method = "llm";
-    } catch {
-      qualitative = await qualitativeByHeuristic({
-        files,
-        originalFiles,
-        passed: hiddenTotals.passed,
-        total: hiddenTotals.total,
       });
+      qualitative = res.review;
+      method = "live-ai";
+      qualitativeProvider = res.provider;
+      qualitativeModel = res.model;
+    } catch (err) {
+      // P0 fallback policy (a) — FAIL LOUD, never fail silent:
+      // a live review that cannot be produced or validated leaves the
+      // qualitative categories null (never 0, never a silent heuristic
+      // substitution). The overall score below is computed from the
+      // verified dimensions only, human review is required, and the
+      // structured failure is stored in evidence.qualitativeFailure.
+      // Safe diagnostics only — no prompts, answers, or repo contents.
+      if (err instanceof QualitativeReviewError) {
+        qualitativeFailure = err.record;
+      } else {
+        qualitativeFailure = {
+          code: "provider_error",
+          schemaVersion: QUALITATIVE_SCHEMA_VERSION,
+          provider: null,
+          model: null,
+          httpStatus: null,
+          missingFields: [],
+          invalidFields: [],
+          unknownScoreFields: [],
+          durationMs: 0,
+          retryCount: null,
+          detail: "Unexpected qualitative review error",
+        };
+      }
+      method = "failed";
+      console.error(
+        "[evaluation] qualitative review failed " +
+          JSON.stringify({
+            assessmentId,
+            code: qualitativeFailure.code,
+            schemaVersion: qualitativeFailure.schemaVersion,
+            provider: qualitativeFailure.provider,
+            model: qualitativeFailure.model,
+            httpStatus: qualitativeFailure.httpStatus,
+            missingFields: qualitativeFailure.missingFields,
+            invalidFields: qualitativeFailure.invalidFields,
+            unknownScoreFields: qualitativeFailure.unknownScoreFields,
+            durationMs: qualitativeFailure.durationMs,
+            retryCount: qualitativeFailure.retryCount,
+          }),
+      );
     }
   } else {
     qualitative = await qualitativeByHeuristic({
@@ -285,28 +780,37 @@ export async function evaluateAssessment(
       total: hiddenTotals.total,
     });
   }
-  const categoryScores: Record<string, number> = {
+  const categoryScores: Record<string, number | null> = {
     functional,
     quality: quality.score,
-    problemSolving: qualitative.problemSolving,
-    understanding: qualitative.understanding,
-    testing: qualitative.testing,
+    problemSolving: qualitative?.problemSolving ?? null,
+    understanding: qualitative?.understanding ?? null,
+    testing: qualitative?.testing ?? null,
   };
-  const overall =
-    Math.round(
-      (categoryScores.functional * EVALUATION_WEIGHTS.functional +
-        categoryScores.quality * EVALUATION_WEIGHTS.quality +
-        categoryScores.problemSolving * EVALUATION_WEIGHTS.problemSolving +
-        categoryScores.understanding * EVALUATION_WEIGHTS.understanding +
-        categoryScores.testing * EVALUATION_WEIGHTS.testing) *
-        100,
-    ) / 100;
+  // When the live review failed, the overall comes ONLY from the
+  // verified dimensions (functional + quality, renormalised) — the
+  // failed qualitative categories contribute nothing and never read
+  // as 0. See computeOverallScore + docs/SCORING_METHODOLOGY.md §2.1.
+  const { overall, basis: overallBasis } = computeOverallScore({
+    functional,
+    quality: quality.score,
+    problemSolving: categoryScores.problemSolving,
+    understanding: categoryScores.understanding,
+    testing: categoryScores.testing,
+  });
   const humanReview =
-    method === "deterministic-heuristic" ||
+    method !== "live-ai" ||
     security.length > 0 ||
     functional < 50 ||
     hiddenTotals.total === 0;
-  const confidence = method === "llm" ? (hiddenTotals.total > 0 ? 0.85 : 0.6) : 0.5;
+  const confidence =
+    method === "live-ai"
+      ? hiddenTotals.total > 0
+        ? 0.85
+        : 0.6
+      : method === "failed"
+        ? 0.3
+        : 0.5;
   const evidence = {
     snapshotHash: snapshot.snapshot_hash as string,
     snapshotVersion: snapshot.version as number,
@@ -319,12 +823,26 @@ export async function evaluateAssessment(
       compileErrors: monitoringSummary.compileErrors,
     },
     challengeTitle: challengeRow?.title ?? null,
+    qualitativeMethod: method,
+    qualitativeSchemaVersion: QUALITATIVE_SCHEMA_VERSION,
+    qualitativeProvider,
+    qualitativeModel,
+    qualitativeFailure,
+    overallBasis,
   };
-  const strengths = [...new Set(qualitative.strengths)];
+  // A failed review contributes no AI feedback text: the lists stay
+  // honest about the gap instead of inventing strengths or scores.
+  const strengths = qualitative ? [...new Set(qualitative.strengths)] : [];
   if (functional >= 80) strengths.push("Strong functional correctness on executed tests.");
-  const weaknesses = [...new Set(qualitative.weaknesses)];
+  const weaknesses = qualitative
+    ? [...new Set(qualitative.weaknesses)]
+    : [
+        "Qualitative AI review failed — problem-solving, understanding and testing are unassessed (see evidence.qualitativeFailure); human review recommended.",
+      ];
   if (security.length > 0) weaknesses.push("Security findings need fixing (see security_findings).");
-  const improvements = [...new Set(qualitative.improvements)];
+  const improvements = qualitative
+    ? [...new Set(qualitative.improvements)]
+    : ["Ask a human reviewer to assess problem-solving, understanding, and testing."];
   const inserted = await pool.query(
     `INSERT INTO evaluations
        (assessment_id, overall_score, category_scores, evidence, passed_tests, failed_tests,
@@ -362,10 +880,15 @@ export async function evaluateAssessment(
     [assessmentId],
   );
   // Phase 7: the candidate's evaluation is complete — the report is ready.
+  // When the qualitative review failed, say so: the overall reflects
+  // verified dimensions only and is not presented as a full AI review.
   await notifyCandidate(assessment.candidate_id, {
     type: "assessment",
     title: "Assessment report ready",
-    body: `Your assessment evaluation is complete — overall score ${overall}%. View the report for the full breakdown.`,
+    body:
+      method === "failed"
+        ? `Your assessment evaluation is complete — overall score ${overall}% from verified test and code-quality dimensions only (the AI qualitative review failed; human review recommended). View the report for the full breakdown.`
+        : `Your assessment evaluation is complete — overall score ${overall}%. View the report for the full breakdown.`,
     link: "/assessment",
   });
   // Verified skills: only skills the candidate listed AND the assessment
@@ -431,13 +954,35 @@ export async function getEvaluation(
 }
 
 function rowToReport(row: Record<string, unknown>): EvaluationReport {
-  const categories = (row.category_scores as Record<string, number> | null) ?? {};
+  const categories = (row.category_scores as Record<string, number | null> | null) ?? {};
+  const evidence = (row.evidence as Record<string, unknown> | null) ?? {};
+  // The qualitative method / failure / basis are persisted in evidence
+  // (no migration touched by this change). Legacy rows predate those
+  // fields: null qualitative categories mean a failed review, anything
+  // else defaults to the old deterministic-heuristic label. A legacy
+  // "llm" label maps to the current "live-ai".
+  const rawMethod = evidence.qualitativeMethod;
+  const qualitativeMethod: QualitativeMethod =
+    rawMethod === "live-ai" ||
+    rawMethod === "failed" ||
+    rawMethod === "deterministic-heuristic"
+      ? rawMethod
+      : rawMethod === "llm"
+        ? "live-ai"
+        : categoryScoresFailed(categories)
+          ? "failed"
+          : "deterministic-heuristic";
+  const rawFailure = evidence.qualitativeFailure as
+    | QualitativeFailureRecord
+    | null
+    | undefined;
+  const rawBasis = evidence.overallBasis;
   return {
     id: String(row.id),
     assessmentId: String(row.assessment_id),
     overallScore: row.overall_score === null ? null : Number(row.overall_score),
     categoryScores: categories,
-    evidence: (row.evidence as Record<string, unknown> | null) ?? {},
+    evidence,
     passedTests: (row.passed_tests as string[] | null) ?? [],
     failedTests: (row.failed_tests as string[] | null) ?? [],
     qualityIssues: (row.quality_issues as string[] | null) ?? [],
@@ -448,7 +993,21 @@ function rowToReport(row: Record<string, unknown>): EvaluationReport {
     confidence: row.confidence === null ? 0 : Number(row.confidence),
     humanReviewRecommended: Boolean(row.human_review_recommended),
     aiAvailable: false,
-    qualitativeMethod: "deterministic-heuristic",
+    qualitativeMethod,
+    qualitativeFailure: rawFailure ?? null,
+    overallBasis:
+      rawBasis === "verified-dimensions-only" ? "verified-dimensions-only" : "all-dimensions",
     status: String(row.status),
   };
+}
+
+/** True when any qualitative category is null (failed/unassessed). */
+function categoryScoresFailed(
+  categories: Record<string, number | null>,
+): boolean {
+  return (
+    categories.problemSolving === null ||
+    categories.understanding === null ||
+    categories.testing === null
+  );
 }

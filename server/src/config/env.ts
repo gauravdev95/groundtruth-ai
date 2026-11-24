@@ -40,7 +40,11 @@ export const env = {
   aiMaxTokens: Number(process.env.AI_MAX_TOKENS ?? 2000),
   aiMock: (process.env.AI_MOCK ?? "false").toLowerCase() === "true",
   aiRateLimitPerMin: Number(process.env.AI_RATE_LIMIT_PER_MIN ?? 30),
-  aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 30000),
+  aiTimeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 120000),
+  // Bounded LLM retries (see services/llm.ts): max attempts per call.
+  // Clamped to 1–5 in the client; default 3. Together with AI_TIMEOUT_MS
+  // this bounds the worst case of one call (see llmWorstCaseBoundMs).
+  aiMaxAttempts: Number(process.env.AI_MAX_ATTEMPTS ?? 3),
   // Real AI technical interview (Phase C) — server-authoritative timers.
   // Per-question budget (seconds) and whole-session budget (seconds);
   // a late answer is rejected server-side, never silently accepted.

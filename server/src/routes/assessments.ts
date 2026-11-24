@@ -43,6 +43,7 @@ import {
   submitSessionAnswer,
   explainAgain,
   finishSession,
+  retryEvaluation,
   getInterviewReportForRecruiter,
 } from "../services/interviewSession";
 import { buildVerifiedProfile, getCandidateEvidenceForRecruiter } from "../services/verified";
@@ -834,6 +835,52 @@ router.post(
     const id = await candidateId(req);
     res.json(
       await finishSession({ interviewId: req.params.interviewId, candidateId: id }),
+    );
+  }),
+);
+
+// P0 F3: retry a failed evaluation — POST /interviews/:id/session/retry-evaluation
+// `{questionId}`. Candidate-owner only (same ownership check as the
+// session endpoints — another candidate gets a 404) or an admin bypass
+// (same pattern as the recruiter report gate). Re-scores the STORED
+// answer only; the submitted answer is never unlocked or overwritten.
+// Completed → idempotent stored result, no new attempt row (200).
+// In-flight duplicate retry → 409; permanently failed / no retries
+// remain → 409. Otherwise runs the bounded retry loop (max 3 attempts
+// total for transient failures, 2 when every failure is an invalid
+// model response; exponential backoff + jitter between attempts) and
+// returns the final state — completed with a score, or
+// retryable_failed / permanently_failed with failureKind and no score
+// (a missing score is never fabricated, never counted as zero).
+router.post(
+  "/interviews/:interviewId/session/retry-evaluation",
+  llmRateLimit,
+  requireRole("candidate", "admin"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const parsed = z
+      .object({ questionId: z.string().uuid() })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
+    }
+    if (!req.user) throw new ApiError(401, "Unauthorized");
+    if (req.user.role === "admin") {
+      res.json(
+        await retryEvaluation({
+          interviewId: req.params.interviewId,
+          questionId: parsed.data.questionId,
+          isAdmin: true,
+        }),
+      );
+      return;
+    }
+    const id = await candidateId(req);
+    res.json(
+      await retryEvaluation({
+        interviewId: req.params.interviewId,
+        questionId: parsed.data.questionId,
+        candidateId: id,
+      }),
     );
   }),
 );

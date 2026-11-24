@@ -22,6 +22,25 @@
 //     evidence source is counted ONCE (deduplicated, reported).
 //   - Same inputs + same framework version -> byte-identical outputs.
 //     No Date.now(), no randomness, no LLM in this module.
+//
+// PROVISIONAL vs VERIFIED (classification rule
+// `provisional-vs-verified-v1`, see CLASSIFICATION_RULE_VERSION):
+//   - `provisionalScore` / `provisionalCategory` are ALWAYS computable
+//     from the sources that are present (renormalised, labelled as
+//     provisional). They are a working figure, never a verified result.
+//   - `verifiedCategory` is null UNLESS every mandatory condition holds
+//     (see evaluateVerifiedCategory): all sources complete, every
+//     competency meets its minimum evidence, the practical coding
+//     minimum is met, and the interview is complete per
+//     PARTIAL_INTERVIEW_POLICY. A renormalised number must never be
+//     presented as a verified L3/L4 category — the live E2E profile
+//     once showed overall 64.29 + L3 (Job Ready) + "Insufficient
+//     Evidence" + low confidence + a null interview component, all at
+//     once. That combination is now impossible: a non-verified profile
+//     carries a provisional score and NO verified category.
+//   - `overallScore` / `overallCategory` are kept for compatibility:
+//     overallScore IS the provisional score; overallCategory IS the
+//     verified category (null unless verified).
 
 import {
   COMPETENCY_FRAMEWORK_V1,
@@ -51,6 +70,161 @@ export type ConfidenceLevel = "high" | "medium" | "low";
 
 export type EvidenceSource = "coding" | "interview" | "evidence";
 
+/**
+ * Classification rule version: the provisional-vs-verified policy
+ * implemented in this file. Stored with every computed profile
+ * (CompetencyProfileResult.classificationRuleVersion, alongside the
+ * framework snapshot), so a historical profile keeps the rule that
+ * produced it and a rule change can never silently rewrite an old
+ * result. Bump when the verified-category conditions change.
+ */
+export const CLASSIFICATION_RULE_VERSION = "provisional-vs-verified-v1";
+
+// ── Partial-interview policy (SINGLE definition) ──────────────────────────
+// Every surface that talks about interview completeness — the candidate
+// report, the recruiter report, the stored profile, the applications
+// list and the assessment history — uses THESE definitions, never its
+// own copy. The policy is evaluated once, in computeCompetencyProfile,
+// and the result (interviewCoverage + verifiedCategory) is stored with
+// the profile; the UI only renders what the server computed.
+
+/** Question-level coverage of one interview, as read from its stored
+ *  immutable report (interview_reports): only the REQUIRED ORIGINAL
+ *  (pre-generated) questions count — follow-ups re-test a weak point
+ *  and never stand in for an original question. */
+export interface InterviewCoverage {
+  /** Original questions with a scored evaluation. */
+  questionsScored: number;
+  /** Original questions the interview required (7 in framework v1). */
+  questionsRequired: number;
+  /** Answers whose AI evaluation is still pending (no score was
+   *  substituted for them — fail-loud, not fail-silent). */
+  pendingEvaluations: number;
+}
+
+export interface InterviewCoverageAssessment {
+  /** True only when every required original question has a scored
+   *  evaluation and none is pending. */
+  complete: boolean;
+  questionsScored: number;
+  questionsRequired: number;
+  pendingEvaluations: number;
+  /**
+   * Coverage note for display, e.g. "provisional — 6 of 7 questions
+   * scored". Null when the interview is complete; a provisional
+   * interview score must never be shown without this note.
+   */
+  provisionalNote: string | null;
+}
+
+export const PARTIAL_INTERVIEW_POLICY = {
+  /** A FINAL interview score exists only when every required original
+   *  question has a scored evaluation (no pending, none unanswered).
+   *  A mean over the questions scored so far is provisional only. */
+  finalRequiresAllQuestionsEvaluated: true,
+  /** Per-question scores are displayable as soon as that question is
+   *  scored — a scored question is a fact, not a projection. */
+  perQuestionScoresDisplayable: true,
+  /** A provisional interview score is shown only with its coverage
+   *  stated (see assessInterviewCoverage().provisionalNote). */
+  provisionalRequiresCoverageNote: true,
+} as const;
+
+/**
+ * The single evaluator of the partial-interview policy. `coverage`
+ * comes from the interview's stored report; null/undefined means the
+ * caller could not establish coverage — which is NOT completeness:
+ * an unverified interview can never support a verified category.
+ */
+export function assessInterviewCoverage(
+  coverage: InterviewCoverage | null | undefined,
+): InterviewCoverageAssessment {
+  if (!coverage) {
+    return {
+      complete: false,
+      questionsScored: 0,
+      questionsRequired: 0,
+      pendingEvaluations: 0,
+      provisionalNote:
+        "interview completeness unverified — no question coverage supplied",
+    };
+  }
+  const complete =
+    coverage.questionsRequired > 0 &&
+    coverage.questionsScored >= coverage.questionsRequired &&
+    coverage.pendingEvaluations === 0;
+  return {
+    complete,
+    questionsScored: coverage.questionsScored,
+    questionsRequired: coverage.questionsRequired,
+    pendingEvaluations: coverage.pendingEvaluations,
+    provisionalNote: complete
+      ? null
+      : `provisional — ${coverage.questionsScored} of ${coverage.questionsRequired} questions scored`,
+  };
+}
+
+// ── Verified-category conditions (single gate) ───────────────────────────
+
+/** The mandatory conditions for a VERIFIED category. ALL must hold;
+ *  any one failing means verifiedCategory is null and the profile
+ *  status names the gap (see ProfileStatus). */
+export interface VerifiedCategoryConditions {
+  /** Every competency fully assessed: all three sources present and
+   *  every competency at/above its minimum evidence. */
+  sourcesComplete: boolean;
+  /** Coding component at or above the practical minimum. */
+  practicalMinimumMet: boolean;
+  /** Interview complete per PARTIAL_INTERVIEW_POLICY. */
+  interviewComplete: boolean;
+  /** A provisional score exists to classify (never a zero in disguise). */
+  hasScore: boolean;
+}
+
+/**
+ * The single gate for a verified category. Returns the category only
+ * when EVERY mandatory condition holds; otherwise null. There is no
+ * partial credit here — a high provisional number with a missing
+ * source, thin evidence, a failed practical minimum or a partial
+ * interview is still null.
+ */
+export function evaluateVerifiedCategory(
+  conditions: VerifiedCategoryConditions,
+  provisionalCategory: ProficiencyCategoryId | null,
+): ProficiencyCategoryId | null {
+  if (!conditions.hasScore) return null;
+  if (!conditions.sourcesComplete) return null;
+  if (!conditions.practicalMinimumMet) return null;
+  if (!conditions.interviewComplete) return null;
+  return provisionalCategory;
+}
+
+/**
+ * Display label for a stored profile status. The stored enum is fixed
+ * by the DB check constraint (migration 010) to Complete / Incomplete
+ * / Insufficient Evidence / Practical Threshold Not Met, so the UI
+ * wording lives here, in one place: stored "Incomplete" displays as
+ * "Assessment Incomplete", and a profile with no source at all
+ * displays as "Not Assessed" (score null, never 0).
+ */
+export type ProfileStatusLabel =
+  | "Complete"
+  | "Assessment Incomplete"
+  | "Insufficient Evidence"
+  | "Practical Threshold Not Met"
+  | "Not Assessed";
+
+export function profileStatusLabel(
+  status: ProfileStatus,
+  /** True when at least one competency has any source at all. */
+  hasAnyEvidence: boolean,
+): ProfileStatusLabel {
+  if (status === "Incomplete") {
+    return hasAnyEvidence ? "Assessment Incomplete" : "Not Assessed";
+  }
+  return status;
+}
+
 export interface CompetencyEvidenceInput {
   competencyId: string;
   /** 0–100 from the practical/coding task. Null/undefined = source missing. */
@@ -79,6 +253,14 @@ export interface CompetencyProfileInput {
   competencies: CompetencyEvidenceInput[];
   /** Overrides the framework's practical minimum for this computation. */
   practicalMinimumCodingScore?: number;
+  /**
+   * Question-level interview coverage, from the interview's stored
+   * report (see PARTIAL_INTERVIEW_POLICY). Required for a verified
+   * category whenever an interview component is present: without it
+   * the interview is unverified and the category stays null. Omit
+   * only when no interview exists at all.
+   */
+  interviewCoverage?: InterviewCoverage | null;
 }
 
 export interface CompetencyScoreResult {
@@ -90,8 +272,20 @@ export interface CompetencyScoreResult {
   evidenceScore: number | null;
   /** Weighted score, or null when Not Assessed / Insufficient Evidence. */
   score: number | null;
+  /**
+   * PROVISIONAL category of `score` (renormalised over present sources).
+   * Displayable only as provisional — never as a verified result.
+   */
   category: ProficiencyCategoryId | null;
   categoryLabel: string | null;
+  /**
+   * VERIFIED category: non-null only when this competency is fully
+   * Assessed AND the practical minimum is met. Null for Incomplete /
+   * Insufficient Evidence / Not Assessed, however high the provisional
+   * score is.
+   */
+  verifiedCategory: ProficiencyCategoryId | null;
+  verifiedCategoryLabel: string | null;
   status: CompetencyStatus;
   /** Distinct evidence items counted (after de-duplication). */
   evidenceProvided: number;
@@ -122,10 +316,44 @@ export interface CompetencyProfileResult {
   roleId: string;
   roleName: string;
   frameworkVersion: string;
+  /**
+   * PROVISIONAL overall score: the renormalised blend over the sources
+   * that ARE present (S = C*0.50 + I*0.30 + E*0.20, weights
+   * renormalised when a component is absent). Null only when no
+   * competency produced a score. A number here is a working figure —
+   * it never, by itself, implies a verified category.
+   */
   overallScore: number | null;
+  /** Explicit alias of overallScore: the provisional number, named so. */
+  provisionalScore: number | null;
+  /** PROVISIONAL category of the provisional score (capped at L2 when
+   *  the practical minimum fails). Displayable only as provisional. */
+  provisionalCategory: ProficiencyCategoryId | null;
+  provisionalCategoryLabel: string | null;
+  /**
+   * VERIFIED overall category — the ONLY category that may be presented
+   * as a verified result. Non-null only when ALL mandatory conditions
+   * hold (see evaluateVerifiedCategory); null for Insufficient
+   * Evidence / Incomplete / Practical Threshold Not Met / Not Assessed,
+   * however high the provisional score is.
+   */
   overallCategory: ProficiencyCategoryId | null;
   overallCategoryLabel: string | null;
+  /** Canonical verified category (identical to overallCategory). */
+  verifiedCategory: ProficiencyCategoryId | null;
+  verifiedCategoryLabel: string | null;
   status: ProfileStatus;
+  /** Display label for `status` (see profileStatusLabel): stored
+   *  "Incomplete" renders as "Assessment Incomplete"; a profile with
+   *  no source at all renders as "Not Assessed". */
+  statusLabel: ProfileStatusLabel;
+  /** Classification rule that produced this result (see
+   *  CLASSIFICATION_RULE_VERSION). Stored with the profile so history
+   *  keeps the rule that produced it. */
+  classificationRuleVersion: string;
+  /** Interview completeness per PARTIAL_INTERVIEW_POLICY, as evaluated
+   *  for this computation. Null when no interview component exists. */
+  interviewCoverage: InterviewCoverageAssessment | null;
   componentScores: ComponentScores;
   competencies: CompetencyScoreResult[];
   /** % of the role's competencies with a computed score. */
@@ -372,6 +600,10 @@ function scoreCompetency(
     sourcesPresent: [],
     sourcesMissing: ["coding", "interview", "evidence"],
     practicalMinimumMet: true,
+    // Verified category defaults to null; only the fully-Assessed
+    // return below may set it (status Assessed + minimum met).
+    verifiedCategory: null,
+    verifiedCategoryLabel: null,
   };
 
   if (!input) {
@@ -486,9 +718,14 @@ function scoreCompetency(
     ...(evidence !== null ? [{ source: "evidence" as const, score: evidence, weight: w.evidence }] : []),
   ]);
   // blendSources returns non-null here (sourcesPresent is non-empty).
+  // `category` is the PROVISIONAL category of this renormalised score.
+  // The verified category exists only for a fully-Assessed competency
+  // whose practical minimum is met — anything else is provisional.
   const category = categoryForScore(score as number, fw);
   const status: CompetencyStatus =
     sourcesMissing.length === 0 ? "Assessed" : "Incomplete";
+  const verifiedCategory =
+    status === "Assessed" && practicalMinimumMet ? category : null;
   if (status === "Incomplete") {
     notes.push(
       `Partial evidence: missing ${sourcesMissing.join(", ")} source(s); score is computed over the present source(s) only.`,
@@ -508,6 +745,8 @@ function scoreCompetency(
     score,
     category: category.id,
     categoryLabel: category.label,
+    verifiedCategory: verifiedCategory ? verifiedCategory.id : null,
+    verifiedCategoryLabel: verifiedCategory ? verifiedCategory.label : null,
     status,
     notes,
   };
@@ -595,7 +834,9 @@ export function computeCompetencyProfile(
   const assessedCount = competencies.filter((c) => c.score !== null).length;
   const evidenceCoveragePercent = round2((assessedCount / competencies.length) * 100);
 
-  // Overall status, in precedence order.
+  // Overall status, in precedence order. "Insufficient Evidence" names
+  // the most fundamental gap; "Incomplete" covers a missing source or
+  // an unverified / partial interview.
   let status: ProfileStatus;
   const notes: string[] = [];
   if (competencies.some((c) => c.status === "Insufficient Evidence")) {
@@ -614,21 +855,78 @@ export function computeCompetencyProfile(
     notes.push("No overall score: no competency produced a score.");
   }
 
-  // Practical-task safeguard: coding below the minimum blocks L3/L4.
-  let overallCategory: ProficiencyCategory | null =
+  // Interview completeness (PARTIAL_INTERVIEW_POLICY, the single
+  // definition): a profile whose interview scores exist but whose
+  // interview is not PROVEN complete — partial (a question pending or
+  // unanswered) or coverage unknown — is NOT Complete, however high
+  // the renormalised blend is. The provisional score stays visible;
+  // the verified category does not.
+  const interviewPresent = componentScores.interview !== null;
+  const coverageAssessment = interviewPresent
+    ? assessInterviewCoverage(input.interviewCoverage)
+    : null;
+  const interviewComplete = coverageAssessment?.complete ?? false;
+  if (status === "Complete" && !interviewComplete) {
+    status = "Incomplete";
+    notes.push(
+      `Interview incomplete: ${coverageAssessment?.provisionalNote ?? "coverage unverified"}. The overall score is provisional until all required interview questions are evaluated.`,
+    );
+  } else if (interviewPresent && coverageAssessment && !coverageAssessment.complete) {
+    // The status already names a deeper gap; still record the
+    // interview gap so it is never hidden.
+    notes.push(
+      `Interview incomplete: ${coverageAssessment.provisionalNote ?? "coverage unverified"}.`,
+    );
+  }
+
+  // PROVISIONAL category: the band of the renormalised overall score.
+  // Practical-task safeguard: coding below the minimum caps the
+  // PROVISIONAL category at L2 — Job Ready / Strong are blocked,
+  // however strong the interview and evidence are.
+  let provisionalCategory: ProficiencyCategory | null =
     overallScore !== null ? categoryForScore(overallScore, fw) : null;
   const codingBelowMinimum =
     componentScores.coding !== null && componentScores.coding < practicalMinimum;
-  if (codingBelowMinimum && overallCategory) {
+  if (codingBelowMinimum && provisionalCategory) {
     const l2 = fw.categories.find((c) => c.id === "L2");
-    if (l2 && overallCategory.min > l2.max) {
-      overallCategory = l2;
+    if (l2 && provisionalCategory.min > l2.max) {
+      provisionalCategory = l2;
     }
-    status = "Practical Threshold Not Met";
+    // The threshold outcome is the status only when nothing else is
+    // already failing; otherwise the deeper gap keeps its status and
+    // the cap still applies to the provisional number.
+    if (status === "Complete") {
+      status = "Practical Threshold Not Met";
+    }
     notes.push(
       `Coding component ${componentScores.coding} is below the practical minimum ${practicalMinimum}; Job Ready / Strong are blocked.`,
     );
   }
+
+  // VERIFIED category: only when EVERY mandatory condition holds
+  // (see evaluateVerifiedCategory). A high provisional number with a
+  // missing source, thin evidence, a failed practical minimum or a
+  // partial interview still yields null here.
+  const verifiedCategoryId = evaluateVerifiedCategory(
+    {
+      sourcesComplete: status === "Complete",
+      practicalMinimumMet: !codingBelowMinimum,
+      interviewComplete,
+      hasScore: overallScore !== null,
+    },
+    provisionalCategory ? provisionalCategory.id : null,
+  );
+  const verifiedCategory = verifiedCategoryId
+    ? (fw.categories.find((c) => c.id === verifiedCategoryId) ?? null)
+    : null;
+  if (verifiedCategoryId === null && overallScore !== null) {
+    notes.push(
+      "No verified category: the overall score is provisional until all mandatory conditions hold (all sources complete, minimum evidence per competency, practical coding minimum met, interview fully evaluated).",
+    );
+  }
+
+  const hasAnyEvidence = competencies.some((c) => c.status !== "Not Assessed");
+  const statusLabel = profileStatusLabel(status, hasAnyEvidence);
 
   // Confidence: high only for a fully-assessed, complete profile.
   let confidence: ConfidenceLevel;
@@ -641,9 +939,17 @@ export function computeCompetencyProfile(
     roleName: role.roleName,
     frameworkVersion: fw.version,
     overallScore,
-    overallCategory: overallCategory ? overallCategory.id : null,
-    overallCategoryLabel: overallCategory ? overallCategory.label : null,
+    provisionalScore: overallScore,
+    provisionalCategory: provisionalCategory ? provisionalCategory.id : null,
+    provisionalCategoryLabel: provisionalCategory ? provisionalCategory.label : null,
+    overallCategory: verifiedCategory ? verifiedCategory.id : null,
+    overallCategoryLabel: verifiedCategory ? verifiedCategory.label : null,
+    verifiedCategory: verifiedCategory ? verifiedCategory.id : null,
+    verifiedCategoryLabel: verifiedCategory ? verifiedCategory.label : null,
     status,
+    statusLabel,
+    classificationRuleVersion: CLASSIFICATION_RULE_VERSION,
+    interviewCoverage: coverageAssessment,
     componentScores,
     competencies,
     evidenceCoveragePercent,

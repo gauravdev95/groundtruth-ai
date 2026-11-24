@@ -487,7 +487,10 @@ function DetailContent({ applicationId }: { applicationId: string }) {
       {/* Phase F — competency profile + assessment history. The profile is
           the stored result for the candidate's latest assessed work
           (coding 50 / interview 30 / verified evidence 20); a missing
-          profile is shown as "Not assessed", never invented. */}
+          profile is shown as "Not assessed", never invented. The chip
+          shows the VERIFIED category only — a provisional score is
+          labelled "Provisional" with its status, never a band presented
+          as verified (see CompetencyChip). */}
       {(() => {
         const history = evidence?.assessments ?? [];
         const latestProfile =
@@ -561,6 +564,10 @@ function DetailContent({ applicationId }: { applicationId: string }) {
                           overallScore={h.competencyProfile?.overallScore ?? null}
                           category={h.competencyProfile?.overallCategory ?? null}
                           status={h.competencyProfile?.status ?? null}
+                          statusLabel={h.competencyProfile?.statusLabel ?? null}
+                          provisionalNote={
+                            h.competencyProfile?.interviewCoverage?.provisionalNote ?? null
+                          }
                         />
                       </strong>
                     </div>

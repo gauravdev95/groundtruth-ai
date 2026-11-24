@@ -52,6 +52,51 @@ The Lab evaluation weights five criteria:
 Overall evaluation score = weighted sum (0–100). This is the `C`
 source in the blend below.
 
+### 2.1 Live-AI qualitative review — strict validation and failure policy (P0, 24 Nov 2026)
+
+The three qualitative categories (problem-solving, understanding,
+testing) are scored by the live LLM only when it is configured. The
+review contract is strict and the failure mode is fail-loud:
+
+- **Exact JSON schema (also stated verbatim in the LLM prompt):**
+  `problemSolving`, `understanding`, `testing` — JSON numbers, finite,
+  0–100 inclusive; `strengths`, `weaknesses`, `improvements` — arrays
+  of strings. All six keys are required. Schema version
+  `1.0.0` (`QUALITATIVE_SCHEMA_VERSION` in
+  `server/src/services/evaluation.ts`).
+- **Missing fields fail validation — they never become 0.** Null,
+  string, NaN/Infinity, negative and >100 scores all fail. Wrong key
+  names (`problem_solving`, `technicalUnderstanding`,
+  `testingScore`, …) are rejected, never read as the value of the
+  correct field. Invalid JSON fails. This fixes the live E2E run that
+  recorded problem-solving / understanding / testing as 0 with
+  `method="llm"` while functional and quality were 100: the old prompt
+  never specified the key names and the old validator silently coerced
+  missing fields to 0.
+- **Failure policy (a) — failed, not substituted:** if the live review
+  fails (invalid JSON, schema validation, timeout, provider
+  unavailable/error, auth failure), the evaluation does **not**
+  silently fall back to the deterministic heuristic and does **not**
+  substitute 0. The qualitative categories are recorded as `null`
+  (failed), `qualitativeMethod` is `"failed"`, the overall score is
+  computed **only from the verified dimensions** (functional 30% +
+  quality 20%, renormalised by their combined weight 0.5 — e.g.
+  functional 80 + quality 60 → 72, not 36), `overallBasis` is
+  `"verified-dimensions-only"`, confidence drops to 0.3, and
+  `human_review_recommended` is set. A structured failure record is
+  stored in `evidence.qualitativeFailure`: error code, schema version,
+  provider, model, HTTP status, missing/invalid/unknown field names,
+  duration, retry count — never raw candidate answers, prompts, or
+  repo contents. The method label is always one of `"live-ai"`,
+  `"deterministic-heuristic"` (AI not configured — the pre-existing
+  capped heuristic, still flagged for human review) or `"failed"`.
+  An evaluation must never claim an AI score was generated when
+  parsing failed.
+- The deterministic heuristic remains the policy **only** when no live
+  AI is configured at all. Whether a failed live review should ever
+  fall back to it is a product decision for the user, not an
+  engineering default — it is not implemented.
+
 ## 3. Competency blend (per competency, 0–100)
 
 ```
@@ -74,9 +119,18 @@ competency weights (each role's weights sum to 100):
 Overall = Σ (S_competency × weight) / Σ weight
 ```
 
+The overall score is a **provisional score**: it is always computable
+from the sources that are present (weights renormalised when a source
+is missing), but it is a working figure, never a verified result on
+its own. Whether it carries a **verified category** is decided
+separately — see §5, "Provisional vs verified classification".
+
 ## 4. Bands (L1–L4)
 
-Applied to the overall score and to each per-competency score:
+Applied to the provisional overall score and to each per-competency
+score (the **provisional band**). The same bands give the **verified
+category** — but only when the verified-category conditions in §5
+hold. A provisional L3 is never shown as a verified "Job Ready".
 
 | Band | Range | Label |
 |---|---|---|
@@ -87,19 +141,87 @@ Applied to the overall score and to each per-competency score:
 
 ## 5. Safeguards
 
+### Provisional vs verified classification (rule `provisional-vs-verified-v1`)
+
+Every computed profile carries both a provisional figure and (only
+when earned) a verified category:
+
+- `provisionalScore` / `provisionalCategory` — the renormalised blend
+  and its band, always computable from the sources present. The
+  provisional band is capped at L2 when the practical minimum fails.
+  Displayable only labelled **Provisional**.
+- `verifiedCategory` — non-null **only when ALL of these hold**:
+  1. **All sources complete** — every competency has coding,
+     interview and evidence present, and every competency meets its
+     minimum evidence (profile status `Complete`).
+  2. **Practical coding minimum met** — the coding component is at or
+     above the framework's practical minimum (40 in v1.0.0).
+  3. **Interview complete** — per the partial-interview policy below,
+     every required original question has a scored evaluation.
+  4. **A score exists** — `Not Assessed` (no source at all) is null,
+     never 0.
+- When any condition fails, `verifiedCategory` is null and the status
+  names the gap — one of `Insufficient Evidence`, `Assessment
+  Incomplete` (stored status `Incomplete`), `Practical Threshold Not
+  Met`, or `Not Assessed` (stored `Incomplete` with no source at all).
+  A renormalised number is never presented as a verified L3/L4: the
+  combination once seen live — overall 64.29 + L3 (Job Ready) +
+  "Insufficient Evidence" + low confidence + a null interview
+  component, all at once — is now impossible by construction.
+- The classification rule version is stored with every profile
+  (`classificationRuleVersion`, alongside the framework snapshot), so
+  a historical profile keeps the rule that produced it. Rows stored
+  before this rule keep their stored category as the verified category
+  only when their status is `Complete`; any other old row is read back
+  with no verified category and its stored band as the provisional one.
+- Per-competency bands follow the same split: `verifiedCategory` on a
+  competency is non-null only when that competency is fully Assessed
+  and its practical minimum is met.
+
+### Partial-interview policy (single definition)
+
+Defined once in `server/src/services/competencyScoringService.ts`
+(`PARTIAL_INTERVIEW_POLICY`, evaluated by
+`assessInterviewCoverage`); every surface uses that definition, never
+its own copy:
+
+- **Per-question scores are displayable** as soon as that question is
+  scored — a scored question is a fact, not a projection.
+- **A final interview score exists only when every required original
+  question is evaluated** (7 in framework v1 — the pre-generated
+  questions; follow-ups re-test a weak point and never stand in for an
+  original). A mean over the questions scored so far is provisional
+  only.
+- **A provisional interview score is shown only with its coverage
+  stated**, e.g. "provisional — 6 of 7 questions scored".
+- **Final classification requires all mandatory conditions** (§5
+  above) — a partial interview blocks the verified category even when
+  the provisional blend is high.
+- Coverage unknown (no question-level detail in the stored report) is
+  NOT completeness: an unverified interview can never support a
+  verified category.
+
+### Other safeguards
+
 - **Practical minimum (coding):** if the coding evaluation is below
-  **40**, the profile is capped at **L2** and the status reads
-  **"Practical Threshold Not Met"**, whatever the interview or
+  **40**, the provisional band is capped at **L2** and the status reads
+  **"Practical Threshold Not Met"** (when nothing else is already
+  failing — otherwise the deeper gap keeps its status and the cap
+  still applies to the provisional number), whatever the interview or
   evidence scores say. A candidate who cannot demonstrate working
-  code is not labelled "Job Ready".
+  code is not labelled "Job Ready" — and not even the capped L2 is a
+  verified category.
 - **Missing sources → explicit status, never silent zeros:**
   - `Complete` — coding + interview + evidence all present.
-  - `Incomplete` — interview or coding missing.
+  - `Incomplete` — interview or coding missing (displayed as
+    "Assessment Incomplete"; displayed as "Not Assessed" when no
+    source exists at all).
   - `Insufficient Evidence` — evidence missing or too little signal
-    (e.g. the Phase G E2E profile: overall 69.38 / L3, status
-    Insufficient Evidence, because the E2E candidate has no verified
-    evidence rows).
-  - `Not Assessed` — no sources at all.
+    (e.g. the Phase G E2E profile: provisional 69.38, no verified
+    category, because the E2E candidate has no verified evidence
+    rows).
+  - `Not Assessed` — no sources at all (per-competency status; the
+    profile displays it when nothing was assessed).
 - **No double-counting:** the same evidence row is used once per
   competency; the recompute is deterministic (same inputs → same
   result, verified by test).
@@ -122,8 +244,10 @@ Stored in `competency_results`:
 
 | Field | Purpose |
 |---|---|
-| `result` (JSONB) | Full profile: per-competency scores + weights, C/I/E breakdown, strengths, improvement areas, status, overall score, band. |
+| `result` (JSONB) | Full profile: per-competency scores + weights, C/I/E breakdown, strengths, improvement areas, status, provisional score, provisional/verified categories, interview coverage. |
 | `framework_version` | Framework the profile was computed against (v1.0.0). |
+| `classificationRuleVersion` | Classification rule that produced the profile (`provisional-vs-verified-v1`); a historical profile keeps the rule that produced it. |
+| `overall_category` | The VERIFIED category only (null unless verified) — never a provisional band. |
 | `assessment_id` / `interview_id` / `evaluation_id` | The three source records. |
 | `inputs_hash` | SHA-256 of the source snapshot — re-derive and compare at audit time. |
 | `UNIQUE (assessment_id, framework_version)` | One profile per assessment per framework version. |
@@ -140,10 +264,15 @@ E2E candidate, Backend Engineer, mock scoring:
 - Coding evaluation overall **76.7** (functional 100).
 - Interview: Q1 Missed 33.85, Q2 Partial 48.65 → follow-up Missed
   36.75, Q4–Q8 Missed 36.75 each → interview score **36.34**.
-- Competency blend → overall **69.38 / L3 (Job Ready)**,
-  status **Insufficient Evidence** (no verified evidence rows).
-- Recruiter chip renders "L3 Job Ready · Insufficient Evidence".
+- Competency blend → provisional **69.38 (provisional band L3)**,
+  status **Insufficient Evidence** (no verified evidence rows) —
+  and **no verified category**: the 69.38 is a provisional figure
+  only, because the evidence condition for verification fails.
+- Recruiter chip renders "Provisional 69 · Insufficient Evidence" —
+  never "L3 Job Ready · Insufficient Evidence".
 
 The example shows the blend working as designed: a strong coding
-score lifts the profile even with a weak interview, but the missing
-evidence is stated on the chip rather than hidden.
+score lifts the provisional figure even with a weak interview, but
+the missing evidence is stated on the chip rather than hidden — and
+no band is presented as verified until every mandatory condition
+holds.

@@ -1038,8 +1038,14 @@ export interface CompetencyProfileCompetency {
   interviewScore: number | null;
   evidenceScore: number | null;
   score: number | null;
+  /** PROVISIONAL band of `score` (renormalised over present sources).
+   *  Displayable only as provisional — never as a verified result. */
   category: string | null;
   categoryLabel: string | null;
+  /** VERIFIED band: non-null only when this competency is fully
+   *  Assessed and the practical minimum is met. */
+  verifiedCategory: string | null;
+  verifiedCategoryLabel: string | null;
   status: "Assessed" | "Incomplete" | "Insufficient Evidence" | "Not Assessed";
   evidenceProvided: number;
   evidenceRequired: number;
@@ -1061,10 +1067,44 @@ export interface CompetencyProfileView {
   roleName: string;
   roleResolvedFrom: "interview" | "explicit" | "profile" | "default";
   frameworkVersion: string;
+  /** PROVISIONAL overall score (renormalised blend over the sources
+   *  present). A number here is a working figure — it never, by itself,
+   *  implies a verified category. */
   overallScore: number | null;
+  /** Explicit alias of overallScore: the provisional number, named so. */
+  provisionalScore: number | null;
+  /** PROVISIONAL band of the provisional score (capped at L2 when the
+   *  practical minimum fails). Displayable only as provisional. */
+  provisionalCategory: string | null;
+  provisionalCategoryLabel: string | null;
+  /**
+   * VERIFIED overall category — the ONLY category that may be presented
+   * as a verified result. Null unless every mandatory condition holds
+   * (all sources complete, minimum evidence per competency, practical
+   * coding minimum met, interview fully evaluated). A non-verified
+   * profile carries a provisional score and NO verified category.
+   */
   overallCategory: string | null;
   overallCategoryLabel: string | null;
+  /** Canonical verified category (identical to overallCategory). */
+  verifiedCategory: string | null;
+  verifiedCategoryLabel: string | null;
   status: "Complete" | "Incomplete" | "Insufficient Evidence" | "Practical Threshold Not Met";
+  /** Display label for `status`: "Assessment Incomplete" for stored
+   *  "Incomplete"; "Not Assessed" when no source exists at all. */
+  statusLabel: string;
+  /** Classification rule that produced this profile
+   *  ("provisional-vs-verified-v1"). */
+  classificationRuleVersion: string;
+  /** Interview completeness per the partial-interview policy. Null
+   *  when no interview component exists. */
+  interviewCoverage: {
+    complete: boolean;
+    questionsScored: number;
+    questionsRequired: number;
+    pendingEvaluations: number;
+    provisionalNote: string | null;
+  } | null;
   isFinal: boolean;
   componentScores: { coding: number | null; interview: number | null; evidence: number | null };
   competencies: CompetencyProfileCompetency[];

@@ -52,6 +52,10 @@ interface Seed {
 // Minimal stored-profile result JSONB — the shape compute writes
 // (see competencyProfile.ts rowToStoredProfile): result.profile carries
 // the role/category/component data, result.* the lists and formula.
+// NOTE: this fixture deliberately omits the provisional-vs-verified
+// fields (verifiedCategory, provisionalCategory, ...), so it exercises
+// the legacy-row path: a stored Complete row keeps its column category
+// as the verified category; a non-Complete old row would get none.
 const PROFILE_RESULT = {
   roleResolvedFrom: "default",
   strengths: ["Clear API design"],
@@ -184,6 +188,16 @@ test("verified profile carries assessment history with interview id + competency
   assert.equal(entry.competencyProfile?.overallScore, 68);
   assert.equal(entry.competencyProfile?.overallCategory, "L3");
   assert.equal(entry.competencyProfile?.status, "Complete");
+  // Legacy row (pre-provisional-vs-verified): the stored Complete row
+  // keeps its column category as verified, and the same band is the
+  // provisional one; the rule version says so.
+  assert.equal(entry.competencyProfile?.verifiedCategory, "L3");
+  assert.equal(entry.competencyProfile?.provisionalCategory, "L3");
+  assert.equal(entry.competencyProfile?.provisionalScore, 68);
+  assert.equal(
+    entry.competencyProfile?.classificationRuleVersion,
+    "pre-provisional-vs-verified (overallCategory was provisional)",
+  );
   // latestAssessment is derived from the same history row.
   assert.equal(profile.latestAssessment?.id, s.assessmentId);
   assert.equal(profile.competencyProfile?.overallScore, 68);

@@ -116,7 +116,31 @@ current question) → `POST /interviews/:id/session/answer`
 duplicate 409, late 410) → `POST /interviews/:id/session/explain-again`
 (max 1/question, 2/session; never reveals the expected answer) →
 `POST /interviews/:id/session/finish` (explicit; saves the immutable
-`interview_reports` row). `GET /interviews/:id/report` is READ-ONLY
+`interview_reports` row). **P0 F3 (24 Nov 2026): evaluation retry** —
+`POST /interviews/:id/session/retry-evaluation` `{questionId}`
+(candidate-owner only, same ownership check as the session endpoints;
+admin bypass per the recruiter report gate). Every scoring attempt is
+recorded in `interview_evaluation_attempts` (migration 013) with a
+structured failure kind — `timeout`, `rate_limited` (HTTP 429),
+`server_error` (HTTP 5xx), `network_error`, `invalid_response`
+(invalid JSON / failed schema validation) — never prompt/answer
+content. Retries only re-run scoring against the stored answer (the
+submitted answer is never unlocked or overwritten; a successful retry
+stores its evaluation/score on its attempt row because
+`interview_answers` is immutable). Bounded: max 3 attempts total per
+question for transient failures, 2 when every failure is an invalid
+model response (then `permanently_failed`); exponential backoff +
+jitter between attempts (~1s before attempt 2, ~2s before attempt 3,
+capped at 8s). States: `pending` / `processing` / `completed` /
+`retryable_failed` / `permanently_failed`. Completed → idempotent
+stored result, no new attempt row; a concurrent duplicate retry → 409
+(one in-flight attempt per question, DB-enforced); permanently failed
+or no retries remain → 409; no fabricated score on total failure. The
+report lists pending/failed questions with their state and failure
+kind (`perQuestion[].evaluationState` / `failureKind`,
+top-level `failedEvaluations` / `evaluationFailures`) and the final
+score stays the mean over scored questions only — a missing score is
+excluded, never zero. `GET /interviews/:id/report` is READ-ONLY
 (404 until finished; viewing never finalises — C14 fix) and is open to
 the candidate (owner) plus authorized recruiters/admins (application
 ownership gate). Scoring is 5 dimensions — technical correctness 30,
