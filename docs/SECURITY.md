@@ -127,7 +127,8 @@ claimed without evidence.
 - **No error-monitoring service** (Sentry/Bugsnag/Datadog — zero hits);
   adding one is a new vendor dependency needing approval.
 - **WebSocket one-command guard under load** — NOT TESTED.
-- **Email delivery** — BLOCKED (no SMTP credentials, no delivery test;
+- **Email delivery** — NOT TESTED live (Resend HTTPS provider implemented
+  locally 24 Nov 2026, docs/EMAIL.md; no key set, no delivery test;
   Render Free blocks outbound SMTP 25/465/587).
 - **Monitoring events** store command + 500-char output excerpt (could
   hold a secret if a candidate pastes one into code — noted, not fixed).

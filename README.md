@@ -79,6 +79,8 @@ dense vector embeddings.
 > [`docs/POSTGRES_MIGRATION_PLAN.md`](docs/POSTGRES_MIGRATION_PLAN.md)
 > (**Postgres free tier expires 15 Dec 2026 — critical**),
 > [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) (env-var reference),
+> [`docs/EMAIL.md`](docs/EMAIL.md) (email providers, Render setup, test
+> procedure),
 > [`docs/API.md`](docs/API.md), [`docs/DATABASE.md`](docs/DATABASE.md),
 > [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/TESTING.md`](docs/TESTING.md),
 > [`docs/RUNBOOK.md`](docs/RUNBOOK.md).

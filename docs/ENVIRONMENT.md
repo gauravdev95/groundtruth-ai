@@ -30,7 +30,9 @@ values. Local defaults are in `server/src/config/env.ts`.
 | `INTERVIEW_FOLLOWUP_MAX` | No (1) | At most one follow-up per interview; Partial (40–59) answers only. |
 | `GITHUB_API_TOKEN` | No | Optional PAT; raises public-repo rate limit 60 → 5,000 req/hr. Private repos still refused. |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | For uploads | Without them uploads return 503. |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | For email | Nodemailer (Phase 14). Without them no email is sent. **Render Free blocks outbound SMTP on 25/465/587** — delivery needs a paid plan or an HTTP email API. |
+| `EMAIL_PROVIDER` | No (`smtp`) | `smtp` (Nodemailer) or `resend` (HTTPS Email API). `resend` is the production provider on Render Free — see docs/EMAIL.md. |
+| `RESEND_API_KEY` | For email (Resend) | Resend API key. With `EMAIL_PROVIDER=resend`, needs `EMAIL_FROM` on a verified domain for delivery to real users; `onboarding@resend.dev` only delivers to the Resend account owner. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | For email (SMTP) | Nodemailer (Phase 14). Without them no email is sent. **Render Free blocks outbound SMTP on 25/465/587** — SMTP cannot deliver from production; use `EMAIL_PROVIDER=resend` instead. See docs/EMAIL.md. |
 | `NODE_ENV` | Yes (`production`) | Controls forgot-password (dev-only `resetUrl` never returned in production). |
 | `PORT` | Set by Render | — |
 | `EXECUTION_SANDBOX` | No (`unshare`) | `unshare` (Linux namespaces) or `disabled` (fail closed — code never runs unsandboxed). |

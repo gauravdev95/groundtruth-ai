@@ -62,6 +62,13 @@ LOCAL PASS is never a PRODUCTION PASS.
   passthrough, 22P02 → 400, ApiError passthrough, unknown → 500 generic.
 - `server/tests/email.test.ts` (3): unconfigured → 503 fail-closed,
   reset-mail rendering.
+- `server/tests/email-resend.test.ts` (6): Resend request shape, 200
+  success, 401/403/429/network error mapping (fetch stubbed, fake key).
+- `server/tests/email-resend-unconfigured.test.ts` (2): Resend selected
+  but no key → 503 fail-closed.
+- `server/tests/email-smtp-stub.test.ts` (2): SMTP path against a minimal
+  in-process stub SMTP server — real Nodemailer transport delivers the
+  reset mail (MAIL FROM / RCPT TO / DATA verified).
 - `server/tests/queues-dedup.test.ts` (6, live Redis): same entity
   twice → same job; different entities → different jobs.
 - `server/tests/student-race.test.ts` (1, live DB): 5 concurrent
@@ -289,8 +296,9 @@ restored (`git checkout --`); the tree is clean, no commits by worker 6.
 - **Production smoke tests** — need an authorised deployment.
 - **Docker image builds** — no Docker in this VM; verify on Render or a
   Docker-enabled machine (Dockerfiles reviewed only).
-- **Email delivery** — needs SMTP credentials + Gaurav's approval to
-  send to his own address (and Render Free blocks outbound SMTP).
+- **Email delivery** — needs a Resend API key + Gaurav's approval to send
+  to his own address (controlled procedure in docs/EMAIL.md). Render Free
+  blocks outbound SMTP, so production uses `EMAIL_PROVIDER=resend`.
 - **Real AI calls** — need `OPENAI_API_KEY` / `AI_API_KEY` from Gaurav.
   Local AI results are mock (server) / local-hash dev-only (ai-service).
   Interview scoring ran mock/deterministic throughout Phase G and the

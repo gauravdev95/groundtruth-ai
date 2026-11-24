@@ -59,7 +59,7 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
 | `/api/jobs` 500 | Migration unapplied | Run the migrate step (DEPLOYMENT.md §3.4); verify `idx_certificates_candidate` exists. |
 | Client shows no jobs / calls localhost:4000 | Client built without `NEXT_PUBLIC_API_URL` | Set the var, redeploy client, verify chunks contain `groundtruth-ai-server`. |
 | Uploads 503 | Cloudinary env vars missing | Set `CLOUDINARY_*` on the server. |
-| Forgot-password sends nothing | SMTP unconfigured, or Render Free blocks SMTP 25/465/587 | Set `SMTP_*` (paid plan) or switch to an HTTP email API; run a delivery test to Gaurav's address first. |
+| Forgot-password sends nothing | Email provider unconfigured, or `EMAIL_FROM` on an unverified domain (Resend 403) | Set `EMAIL_PROVIDER=resend` + `RESEND_API_KEY` + `EMAIL_FROM` on the server (docs/EMAIL.md); check server logs for `[email] Resend send failed: ...`. SMTP (`SMTP_*`) cannot deliver from Render Free. Run a delivery test to Gaurav's address first. |
 | `/match` 503 "No embedding stored" | Candidate/job not yet re-embedded | Wait for the worker, or run `npm run backfill:embeddings`; check worker logs. |
 | Interview answer shows evaluation pending / failed | Live-AI scoring failed (timeout, 401/403, 5xx, invalid response) — the answer is kept, no score substituted | `POST /interviews/:id/session/retry-evaluation` `{questionId}` as the candidate owner (or admin). Bounded retries (3 transient / 2 invalid-response-or-auth, then `permanently_failed`); a completed retry is idempotent; a concurrent duplicate retry → 409. Check `interview_evaluation_attempts` for the failure kind. Never re-submit the answer — answers are insert-once (409). |
 | Login 429 | Rate limit (5/min/IP) | Wait 60s; legitimate users rarely hit this. |
@@ -96,8 +96,9 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
 - Code execution verified only via the local `unshare` sandbox;
   Judge0 is not configured.
 - Docker image builds NOT TESTED (no Docker here).
-- Email delivery BLOCKED (no credentials, no delivery test; Render
-  Free blocks SMTP).
+- Email delivery NOT TESTED live (no Resend key set, no delivery test;
+  Resend provider implemented locally, docs/EMAIL.md; Render Free blocks
+  SMTP).
 - JWT in localStorage; stateless logout (no denylist) — user decisions.
 - `job_match` notifications unwired; landing demo form not wired to
   `/api/contact`; DPDP grievance-officer email unpublished; GitHub-based

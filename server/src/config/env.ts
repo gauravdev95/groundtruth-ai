@@ -68,6 +68,16 @@ export const env = {
   // All optional: when unset, mail is honestly unavailable (503 from the
   // mail service; forgot-password keeps its dev resetUrl / generic reply).
   // Credentials come only from the environment and are never logged.
+  // NOTE: Render Free blocks outbound SMTP on ports 25/465/587, so SMTP
+  // cannot deliver from the production server. Set EMAIL_PROVIDER=resend
+  // (HTTPS API, port 443) for production — see services/email.ts and
+  // docs/EMAIL.md. SMTP stays the default so existing behaviour is
+  // unchanged wherever SMTP already works.
+  emailProvider:
+    (process.env.EMAIL_PROVIDER ?? "smtp").toLowerCase() === "resend"
+      ? "resend"
+      : "smtp",
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
   smtpHost: process.env.SMTP_HOST ?? "",
   smtpPort: Number(process.env.SMTP_PORT ?? 587),
   smtpSecure: (process.env.SMTP_SECURE ?? "false").toLowerCase() === "true",
@@ -83,6 +93,11 @@ export function cloudinaryConfigured(): boolean {
 }
 
 export function emailConfigured(): boolean {
+  // Provider-selected: Resend needs its API key + a from address; SMTP
+  // needs the four SMTP vars. EMAIL_FROM is shared by both providers.
+  if (env.emailProvider === "resend") {
+    return Boolean(env.resendApiKey && env.emailFrom);
+  }
   return Boolean(
     env.smtpHost && env.smtpUser && env.smtpPass && env.emailFrom,
   );
