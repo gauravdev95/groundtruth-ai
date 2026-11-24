@@ -66,7 +66,7 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
 
         <p style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
           <span
-            className={`st-chip ${profile.isFinal ? "st-chip-green" : "st-chip-amber"}`}
+            className={`st-chip ${verified ? "st-chip-green" : "st-chip-amber"}`}
             style={{ fontSize: 13, padding: "6px 12px" }}
           >
             {profile.statusLabel}
