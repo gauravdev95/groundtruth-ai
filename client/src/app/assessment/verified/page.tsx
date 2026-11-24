@@ -286,12 +286,23 @@ function VerifiedContent() {
               className={`st-chip ${data.competencyProfile.isFinal ? "st-chip-green" : "st-chip-amber"}`}
               style={{ fontSize: 13, padding: "6px 12px" }}
             >
-              {data.competencyProfile.status}
-              {data.competencyProfile.overallCategoryLabel
-                ? ` · ${data.competencyProfile.overallCategoryLabel}`
-                : ""}
+              {data.competencyProfile.isFinal
+                ? `${data.competencyProfile.status}${data.competencyProfile.overallCategoryLabel ? ` · ${data.competencyProfile.overallCategoryLabel}` : ""}`
+                : `Provisional · ${data.competencyProfile.status}${data.competencyProfile.provisionalCategoryLabel ? ` · ${data.competencyProfile.provisionalCategoryLabel}` : ""}`}
             </span>
           </p>
+          {!data.competencyProfile.isFinal ? (
+            <div className="as-alert as-alert-warn" role="note" style={{ marginTop: 12 }}>
+              <strong>Provisional — not a final result.</strong> There is no
+              verified competency category yet — the score above is
+              provisional, computed from the sources present so far. Complete
+              the coding evaluation, the AI interview and the verified
+              evidence first, then recompute.
+              {data.competencyProfile.interviewCoverage && !data.competencyProfile.interviewCoverage.complete
+                ? ` Interview: ${data.competencyProfile.interviewCoverage.provisionalNote ?? "incomplete"}.`
+                : ""}
+            </div>
+          ) : null}
           <p style={{ marginTop: 14 }}>
             <Link
               href={`/assessment/${latest.id}/competency`}

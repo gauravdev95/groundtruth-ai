@@ -848,10 +848,15 @@ router.post(
 // In-flight duplicate retry → 409; permanently failed / no retries
 // remain → 409. Otherwise runs the bounded retry loop (max 3 attempts
 // total for transient failures, 2 when every failure is an invalid
-// model response; exponential backoff + jitter between attempts) and
-// returns the final state — completed with a score, or
-// retryable_failed / permanently_failed with failureKind and no score
-// (a missing score is never fabricated, never counted as zero).
+// model response or an auth failure; exponential backoff + jitter
+// between attempts) and returns the final state — completed with a
+// score, or retryable_failed / permanently_failed with failureKind and
+// no score (a missing score is never fabricated, never counted as
+// zero). P1 F5: `{questionId}` may also be a FOLLOW-UP question id —
+// the stored follow-up answer is re-scored from interview_followups
+// and a successful retry surfaces in the report via its completed
+// attempt row. Auth failures (HTTP 401/403 from the provider) carry
+// failureKind "auth_failed", distinct from 5xx server errors.
 router.post(
   "/interviews/:interviewId/session/retry-evaluation",
   llmRateLimit,

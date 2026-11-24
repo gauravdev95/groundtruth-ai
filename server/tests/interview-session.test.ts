@@ -194,7 +194,7 @@ test("phase C: exactly 7 questions pre-generated and persisted with competency s
   assert.equal(gen.questions.length, 7, "exactly 7 questions");
   assert.equal(gen.roleId, "backend-developer", "role resolved from target_roles");
   assert.equal(gen.frameworkVersion, "v1.0.0");
-  assert.equal(gen.generationProvider, "mock", "no live AI configured → labelled mock");
+  assert.equal(gen.generationProvider, "deterministic", "no live AI configured → labelled deterministic");
   assert.equal(gen.generationMethod, "deterministic");
   const competencyIds = new Set(gen.questions.map((q) => q.competency_id));
   assert.equal(competencyIds.size, 5, "all 5 role competencies covered");
@@ -234,7 +234,7 @@ test("phase G: public generate result never leaks the answer key (expected point
   const pub = toPublicGenerateResult(gen);
   assert.equal(pub.questionCount, 7, "count only, no question rows");
   assert.equal(pub.roleId, "backend-developer");
-  assert.equal(pub.generationProvider, "mock");
+  assert.equal(pub.generationProvider, "deterministic");
   // Nothing a candidate could use to see future questions or the marking
   // scheme may survive serialisation.
   const serialised = JSON.stringify(pub);

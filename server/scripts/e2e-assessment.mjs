@@ -1,7 +1,17 @@
 // ── GroundTruth assessment end-to-end journey ─────────────────────────────
 // Drives the REAL built server over HTTP (start it first, see README in
-// docs/ASSESSMENT_IMPLEMENTATION_REPORT.md). No mocks except the server's
-// own deterministic mock LLM provider (AI_MOCK=true).
+// docs/ASSESSMENT_IMPLEMENTATION_REPORT.md). Dual-mode (P1 F5):
+//   AI_MOCK=true  (default) — the server's deterministic mock LLM
+//     provider: question generation is labelled "deterministic",
+//     answer scoring is labelled provider "mock" / method
+//     "deterministic".
+//   AI_MOCK=false — live AI: generation must be "live", scoring
+//     provider "live" / method "llm". The server must be started with
+//     a real key; this script never prints or needs the key.
+// Provider assertions are MODE-AWARE (they read AI_MOCK and expect the
+// matching labels) — not weakened. The follow-up checks assert the
+// outcome-consistency invariant in both modes instead of assuming the
+// deterministic scorer's Partial in live mode.
 //
 // Flow: register student + recruiter → student profile → strength analysis
 // → demo project → repo analysis → challenge → consent → Lab (fix the demo
@@ -12,12 +22,23 @@
 //
 // Usage:
 //   BASE_URL=http://localhost:4100 node scripts/e2e-assessment.mjs
+//   AI_MOCK=false BASE_URL=http://localhost:4100 node scripts/e2e-assessment.mjs
 // Exits 0 when every step passes, 1 otherwise. Prints one line per step.
 
 const BASE = process.env.BASE_URL ?? "http://localhost:4100";
 const RUN = Date.now().toString(36);
 import { randomUUID } from "node:crypto";
 const SESSION_ID = randomUUID();
+
+// ── Dual-mode (P1 F5) ────────────────────────────────────────────────────
+// Read the mode from the environment, exactly as the server does:
+// AI_MOCK unset or "true" → mock; "false" → live. Every provider
+// assertion below uses these expected values, never a hardcoded "mock".
+const AI_MOCK = process.env.AI_MOCK !== "false";
+const EXPECTED_GENERATION_PROVIDER = AI_MOCK ? "deterministic" : "live";
+const EXPECTED_EVAL_PROVIDER = AI_MOCK ? "mock" : "live";
+const EXPECTED_EVAL_METHOD = AI_MOCK ? "deterministic" : "llm";
+const EXPECTED_QUESTION_TYPES = ["project_specific", "conceptual", "engineering_scenario"];
 
 let passed = 0;
 let failed = 0;
@@ -107,7 +128,7 @@ class SlidingWindowRateLimiter:
 `;
 
 async function main() {
-  console.log(`E2E assessment journey — ${BASE} (run ${RUN})`);
+  console.log(`E2E assessment journey — ${BASE} (run ${RUN}) — AI mode: ${AI_MOCK ? "MOCK (deterministic)" : "LIVE"}; expected generation provider=${EXPECTED_GENERATION_PROVIDER}, evaluation provider=${EXPECTED_EVAL_PROVIDER} / method=${EXPECTED_EVAL_METHOD}`);
 
   // ── 0. Health ──────────────────────────────────────────────────────────
   const health = await call("GET", "/health");
@@ -284,9 +305,21 @@ async function main() {
   step("evaluation readable", evalGet.status === 200 && evalGet.json?.overallScore === evalRes.json?.overallScore, `HTTP ${evalGet.status}`);
 
   // ── 10. Interview (Phase C session flow) ─────────────────────────────
+  // P1 F5: a scored evaluation must carry provider metadata matching
+  // the configured mode — provider + non-empty model + method +
+  // all 5 dimensions + status. Checked on every answer below.
+  function evalMetadataOk(ev) {
+    return Boolean(
+      ev && typeof ev.provider === "string" && ev.provider === EXPECTED_EVAL_PROVIDER &&
+      typeof ev.model === "string" && ev.model.length > 0 &&
+      typeof ev.method === "string" && ev.method === EXPECTED_EVAL_METHOD &&
+      typeof ev.status === "string" &&
+      ev.dimensions && Object.keys(ev.dimensions).length === 5,
+    );
+  }
   const iv = await call("POST", `/api/assessments/${asmId}/interview/generate`, studentToken, {});
   step("interview generated from evaluation", (iv.status === 200 || iv.status === 201) && iv.json?.interview?.id, `HTTP ${iv.status}`);
-  step("exactly 7 pre-generated questions, labelled mock", iv.json?.questionCount === 7 && iv.json?.generationProvider === "mock", `questionCount=${iv.json?.questionCount} provider=${iv.json?.generationProvider}`);
+  step("exactly 7 pre-generated questions, provider matches the configured mode", iv.json?.questionCount === 7 && iv.json?.generationProvider === EXPECTED_GENERATION_PROVIDER, `questionCount=${iv.json?.questionCount} provider=${iv.json?.generationProvider} expected=${EXPECTED_GENERATION_PROVIDER}`);
   // Phase G: the generate response must never carry the answer key — no
   // question texts, no expected points, no rubrics (regression check).
   step("generate response leaks no question text / expected points / rubrics", !("questions" in (iv.json ?? {})) && !JSON.stringify(iv.json ?? {}).includes("expected_points") && !JSON.stringify(iv.json ?? {}).includes("scoring_rubric"), "");
@@ -311,10 +344,12 @@ async function main() {
   step("session serves only the current question", sess.status === 200 && sess.json?.currentQuestion?.questionNumber === 1 && !JSON.stringify(sess.json).includes("expected_points"), `HTTP ${sess.status}`);
   const q1 = sess.json?.currentQuestion;
   if (!q1) throw new Error("no current interview question returned");
-  const ans = await answerInterview(q1.id, {
-    answer: "The bug was that the sliding window never pruned old timestamps, so once the limit was hit the key stayed blocked forever. I fixed it by pruning entries older than now minus window_seconds before counting, and I added a separate per-user limiter allow_user so one user cannot exhaust another user's quota.",
-  });
-  step("interview answer evaluated (5 dimensions, mock-labelled)", ans.status === 200 && typeof ans.json?.score === "number" && ans.json?.evaluation?.provider === "mock", `score=${ans.json?.score}`);
+  // Q1 (API Design & REST): a solid project-grounded answer covering
+  // versioned routes + codes/validation/auth, a concrete file example,
+  // and grounding in the submitted project and its test results.
+  const ANSWER_Q1 = "I designed a clean, versioned REST API with correct status codes, validation and auth for the challenge endpoints: versioned routes, JSON bodies, 201 for creates, 400 for bad input, 404 for missing resources and 409 for conflicts, with a consistent error shape. For a concrete example from my own code, in backend/app/rate_limiter.py I exposed the limiter behind REST APIs using HTTP and FastAPI, naming the file and the allow and allow_user functions I changed. I grounded every claim in the submitted project: the actual files changed, the challenge requirements, and the observed test results from the visible and hidden tests.";
+  const ans = await answerInterview(q1.id, { answer: ANSWER_Q1 });
+  step("interview answer evaluated, provider metadata matches the configured mode", ans.status === 200 && typeof ans.json?.score === "number" && evalMetadataOk(ans.json?.evaluation), `score=${ans.json?.score} outcome=${ans.json?.outcome} provider=${ans.json?.evaluation?.provider} method=${ans.json?.evaluation?.method} model=${ans.json?.evaluation?.model}`);
   const dup = await answerInterview(q1.id, {
     answer: "A different answer.",
     confirmShort: true,
@@ -325,41 +360,118 @@ async function main() {
   // three expected points for Databases & Data Modelling (trade-offs /
   // edge cases) and admits uncertainty on the rest, so deterministic
   // scoring lands in the Partial band (40–59) and the server must insert
-  // exactly ONE follow-up, served next. The other questions get solid
-  // project-grounded answers; the loop follows whatever the server
-  // serves (including the follow-up) and never assumes an order.
-  const PARTIAL_Q2 = "For databases and data modelling I would think about trade-offs or edge cases for Databases & Data Modelling. I am not fully sure how I would design the indexes or normalise the tables for this project, and I would need to look at the existing models again before deciding. I know the data has to stay consistent, but I cannot explain the full design confidently right now.";
-  const GOOD_ANSWER = "In the rate limiter I kept the state in a plain dictionary keyed by the client identifier, pruning entries older than the window before counting, and I added a per-user limiter so one user cannot exhaust another user's quota. I tested it with the visible tests first, then the hidden tests, and I checked the edge cases where the window boundary moves and where two users share the same key. The fix is small and easy to read, and the tests now pass.";
+  // exactly ONE follow-up, served next. Every other question gets its
+  // OWN realistic, project-grounded answer (P1 F5 — the old script
+  // repeated one generic answer for Q3–Q7); the loop follows whatever
+  // the server serves (including the follow-up) and never assumes an
+  // order. In live mode the model scores each answer on its merits —
+  // no outcome is forced, and the follow-up steps below assert the
+  // outcome-consistency invariant instead of assuming Partial.
+  const PARTIAL_Q2 = "For databases and data modelling I would give reasons through the scenario with concrete trade-offs: normalising keeps data consistent but costs joins, while a flat table is faster and risks stale copies. The failure modes I would watch are duplicate rows and partial writes, and the choice would be verified by testing the trickiest queries.";
+  // Q3 (Server-Side Logic & OOP): layered service, errors, logging, config.
+  const ANSWER_Q3 = "I structured the service as clean layered code with proper errors, logging and config separation: a SlidingWindowRateLimiter class holds the state, the limit and window live in config, and every failure raises a clear error instead of failing silently. For a concrete example from my own code, in backend/app/rate_limiter.py I used Python and OOP with the sliding-window design pattern, in the allow and allow_user functions I changed. The underlying concept is a sliding window: it explains why pruning old timestamps keeps the count correct, and where the naive approach fails — a fixed window lets twice the limit through at the boundary, and never pruning blocks the key forever.";
+  // Q4 (Testing & Debugging): reproduce-isolate-fix, edge-case coverage.
+  const ANSWER_Q4 = "I kept good unit-test coverage of edge cases and debugged systematically with reproduce-isolate-fix: I reproduced the failure with the visible tests, isolated it to the missing prune step, fixed it, and re-ran the suite. For a concrete example from my own code, in backend/app/rate_limiter.py I used Pytest and unit testing with debugging, in the allow function I changed, adding tests for the window boundary and for two users sharing a key. I grounded every claim in the submitted project: the actual files changed, the challenge requirements, and the observed test results — the visible tests went from failing to passing and the hidden tests passed too.";
+  // Q5 (System Design & Scalability): 10x traffic, Redis, queues, trade-offs.
+  const ANSWER_Q5 = "For ten times the traffic I would produce a sound design with caching, queues and stated trade-offs: keep the hot counters in Redis instead of one process's memory, shard by client key, and put slow work on a queue so the request path stays fast. For a concrete example from my own code, in backend/app/rate_limiter.py I used system design with caching and Redis, in the allow function I changed, so counters survive restarts and work across processes. I reasoned through the scenario with concrete trade-offs — Redis adds a dependency and a failure mode if it goes down, so I would fall back to local counters — failure modes, and how the choice would be verified with load tests and the existing test suite.";
+  // Q6 (weakest-competency scenario — the competency varies with the
+  // evaluation, so this answer stays generic to the scenario: what
+  // breaks first, change order, verification).
+  const ANSWER_Q6 = "If this part of the project started failing under real use, the first thing to break would be the in-memory state: the limiter keeps its counters in a plain dictionary, so a restart wipes them and two processes cannot share them. I would change it in this order: first persist the counters so a restart is safe, then move them to a shared store so every process sees the same counts, then add per-user quotas so one client cannot exhaust the rest. I would verify each change with the visible tests, the hidden tests, and a small load test that hammers the boundary and checks the counts stay correct.";
+  // Q7 (project overview + most important change + testing).
+  const ANSWER_Q7 = "The project is a small auth API with a sliding-window rate limiter, and the challenge asked me to fix the limiter in backend/app/rate_limiter.py. I designed a clean, versioned REST API with correct status codes, validation and auth around it. For a concrete example from my own code, in backend/app/rate_limiter.py I showed API Design and REST, naming the allow and allow_user functions I changed, using REST APIs, HTTP and FastAPI. I grounded every claim in the submitted project: the actual files changed, the challenge requirements, and the observed test results. The time module shaped the change in the file, because the window math depends on time.time, and I tested it first with the visible tests, then the hidden tests.";
+  // Answers are keyed by the question's CATEGORY, not its number: the
+  // follow-up is inserted after Q2, so every later question's number
+  // shifts by one (original Q3 is served as "Question 4 of 8") while
+  // its category stays put. Keying by number served Q3 the Q4 answer.
+  const ANSWERS_BY_CATEGORY = {
+    project_understanding: ANSWER_Q1,
+    code_changes: ANSWER_Q3,
+    fundamentals: ANSWER_Q4,
+    debugging: ANSWER_Q5,
+    security_performance: ANSWER_Q6,
+    testing_edge_cases: ANSWER_Q7,
+  };
+  // The follow-up digs into the missed Databases points: persist the
+  // limiter state, normalise, index, transact.
+  const FOLLOWUP_ANSWER = "For databases and data modelling I would persist the limiter state in PostgreSQL instead of an in-memory dictionary: normalise the counters into a table keyed by client identifier with a timestamp column, add an index on the timestamp so pruning old entries stays fast, and wrap each increment in a transaction so concurrent requests cannot double-count. I would keep the schema small and grouped by domain, and I would test the trickiest case — two users hitting the limit at the same window boundary — with the visible tests first.";
   let answeredOriginal = 1; // Q1 answered above
   let followUpSeen = false;
   let followUpAnswered = false;
+  let followUpCount = 0;
+  let partialCount = ans.json?.outcome === "partial" ? 1 : 0;
+  let q2Outcome = null;
+  const evalMetadataViolations = [];
+  if (!evalMetadataOk(ans.json?.evaluation)) evalMetadataViolations.push("Q1");
   const outcomes = [`Q1:${ans.json?.outcome ?? "?"}(${ans.json?.score ?? "?"})`];
+  // Served questions, as the server served them one at a time — the
+  // raw material for the §10c relevance checks (competency, type,
+  // text). Q1 is recorded here; the loop records Q2–Q7 + the follow-up.
+  const servedQuestions = [{
+    questionNumber: q1.questionNumber ?? 1,
+    category: q1.category,
+    questionType: q1.questionType ?? null,
+    competencyId: q1.competencyId ?? null,
+    question: q1.question ?? "",
+    isFollowUp: false,
+  }];
   for (let guard = 0; guard < 10; guard++) {
     const s = await call("GET", `/api/assessments/interviews/${ivId}/session`, studentToken);
     if (s.status !== 200 || !s.json?.currentQuestion) break;
     const cur = s.json.currentQuestion;
     const isFollowUp = cur.category === "follow_up";
-    const text = isFollowUp ? GOOD_ANSWER : cur.questionNumber === 2 ? PARTIAL_Q2 : GOOD_ANSWER;
+    const text = isFollowUp ? FOLLOWUP_ANSWER : cur.questionNumber === 2 ? PARTIAL_Q2 : (ANSWERS_BY_CATEGORY[cur.category] ?? ANSWER_Q7);
+    if (!isFollowUp) {
+      servedQuestions.push({
+        questionNumber: cur.questionNumber,
+        category: cur.category,
+        questionType: cur.questionType ?? null,
+        competencyId: cur.competencyId ?? null,
+        question: cur.question ?? "",
+        isFollowUp: false,
+      });
+    }
     await sleep(5000); // pace the 10/min LLM rate limit across the loop
     const a = await answerInterview(cur.id, { answer: text });
     if (a.status !== 200) throw new Error(`answer ${isFollowUp ? "follow-up" : `Q${cur.questionNumber}`} failed HTTP ${a.status}: ${JSON.stringify(a.json)}`);
     outcomes.push(`${isFollowUp ? "FU" : `Q${cur.questionNumber}`}:${a.json?.outcome ?? "?"}(${a.json?.score ?? "?"})`);
-    if (isFollowUp) followUpAnswered = true;
-    else answeredOriginal += 1;
+    if (!evalMetadataOk(a.json?.evaluation)) evalMetadataViolations.push(isFollowUp ? "FU" : `Q${cur.questionNumber}`);
+    if (isFollowUp) {
+      followUpAnswered = true;
+    } else {
+      answeredOriginal += 1;
+      if (a.json?.outcome === "partial") partialCount += 1;
+      if (cur.questionNumber === 2) q2Outcome = a.json?.outcome ?? null;
+    }
     if (a.json?.followUp) {
       followUpSeen = true;
+      followUpCount += 1;
       if (a.json.next?.questionId !== a.json.followUp.id) throw new Error("follow-up was generated but is not served next");
     }
   }
   step("all 7 pre-generated questions answered one at a time", answeredOriginal === 7, `answered=${answeredOriginal} outcomes=${outcomes.join(" ")}`);
-  step("partial Q2 answer triggered exactly one follow-up, served next", followUpSeen === true, `followUpSeen=${followUpSeen} outcomes=${outcomes.join(" ")}`);
-  step("follow-up answered", followUpAnswered === true, `followUpAnswered=${followUpAnswered}`);
+  step("every scored evaluation carries provider metadata matching the mode", evalMetadataViolations.length === 0, evalMetadataViolations.length ? `violations=${evalMetadataViolations.join(",")}` : `provider=${EXPECTED_EVAL_PROVIDER} method=${EXPECTED_EVAL_METHOD} on all ${outcomes.length} answers`);
+  // Mode-aware follow-up checks (P1 F5 — the 4 previously-failing
+  // checks, converted, not deleted): in mock mode the deliberate Q2
+  // Partial must trigger exactly one follow-up; in live mode the
+  // model decides the outcome, so the invariant is follow-up iff a
+  // Partial occurred, at most one, served next and answered.
+  step("follow-up generated iff a Partial answer occurred (max 1)", followUpCount === (partialCount > 0 ? 1 : 0), `followUpCount=${followUpCount} partialAnswers=${partialCount} outcomes=${outcomes.join(" ")}`);
+  if (AI_MOCK) {
+    step("mock mode: deliberate Q2 Partial triggered exactly one follow-up, served next", followUpSeen === true, `followUpSeen=${followUpSeen} outcomes=${outcomes.join(" ")}`);
+  } else {
+    console.log(`  INFO  live mode: Q2 outcome was ${q2Outcome ?? "?"} — no outcome was forced to Partial; followUpCount=${followUpCount}`);
+  }
+  step("follow-up answered (when one was generated)", followUpCount === 0 || followUpAnswered === true, `followUpAnswered=${followUpAnswered}`);
   // Report is NOT available before finish (read-only GET — C14 fix).
   const early = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
   step("report 404 before finish (GET never finalises)", early.status === 404, `HTTP ${early.status}`);
   const fin = await call("POST", `/api/assessments/interviews/${ivId}/session/finish`, studentToken, {});
   step("explicit finish saves the report", fin.status === 200 && typeof fin.json?.finalScore === "number" && fin.json?.perQuestion?.length === 7, `final=${fin.json?.finalScore}`);
-  step("finished report records exactly 1 follow-up, nested under its original question", fin.json?.followUpsUsed === 1 && fin.json?.perQuestion?.find((q) => q.followUp)?.followUp?.answer != null, `followUpsUsed=${fin.json?.followUpsUsed}`);
+  step("finished report records the follow-up consistently (count + nested answer)", fin.json?.followUpsUsed === followUpCount && (followUpCount === 0 || fin.json?.perQuestion?.find((q) => q.followUp)?.followUp?.answer != null), `followUpsUsed=${fin.json?.followUpsUsed} expected=${followUpCount}`);
+  if (AI_MOCK) {
+    step("mock mode: finished report records exactly 1 follow-up", fin.json?.followUpsUsed === 1, `followUpsUsed=${fin.json?.followUpsUsed}`);
+  }
   const report = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
   step("interview report readable after finish", report.status === 200 && typeof report.json?.finalScore === "number", `final=${report.json?.finalScore}`);
 
@@ -374,6 +486,59 @@ async function main() {
   step("recompute is idempotent (200, same stored row)", compAgain.status === 200 && compAgain.json?.fresh === false && compAgain.json?.profile?.id === compCompute.json?.profile?.id, `HTTP ${compAgain.status}`);
   const compGet = await call("GET", `/api/assessments/${asmId}/competency`, studentToken);
   step("competency profile readable by owning candidate", compGet.status === 200 && compGet.json?.id === compCompute.json?.profile?.id, `HTTP ${compGet.status}`);
+
+  // ── 10c. Question relevance + classification safeguards (P1 F5) ──────
+  // The served questions were collected during §10 (one at a time, as
+  // the server served them). The competency profile (computed above)
+  // is the authority for the competency ids + names.
+  const profileCompetencies = compCompute.json?.profile?.competencies ?? [];
+  const profileCompetencyById = new Map(profileCompetencies.map((c) => [c.competencyId, c]));
+  const servedOriginals = servedQuestions.filter((q) => !q.isFollowUp);
+  const distinctCompetencies = new Set(servedOriginals.map((q) => q.competencyId));
+  step("each served question carries a competency from the role profile", servedOriginals.length === 7 && servedOriginals.every((q) => q.competencyId && profileCompetencyById.has(q.competencyId)), `served=${servedOriginals.length} competencies=${[...distinctCompetencies].join(",")}`);
+  step("at least 5 distinct competencies across the 7 questions", distinctCompetencies.size >= 5, `distinct=${distinctCompetencies.size}`);
+  const servedTypes = new Set(servedOriginals.map((q) => q.questionType).filter(Boolean));
+  step("all three question types present (project_specific / conceptual / engineering_scenario)", EXPECTED_QUESTION_TYPES.every((t) => servedTypes.has(t)), `types=${[...servedTypes].join(",")}`);
+  // Competency–content match: in mock mode the deterministic questions
+  // are built from the competency's own interview mapping, so the text
+  // must contain one of that competency's domain keywords (substring
+  // match — "normalis" covers normalise/normalisation). The
+  // competency NAME alone is not enough: e.g. the Databases question
+  // says "normalisation, indexing and transaction isolation" without
+  // the words "databases" or "modelling", and the Testing question
+  // says "debug" without "debugging". In live mode the model rewords
+  // questions, so only the id mapping is asserted (never force a
+  // wording match).
+  const COMPETENCY_KEYWORDS = {
+    "be-api-design": ["rest", "api", "endpoint", "status", "version"],
+    "be-databases": ["database", "sql", "schema", "index", "normalis", "transaction", "table", "quer"],
+    "be-server-logic": ["service", "server", "logic", "error", "class", "function", "code", "pattern"],
+    "be-testing": ["test", "debug", "fail", "edge", "endpoint"],
+    "be-system-design": ["system", "design", "scal", "cach", "queue", "traffic", "load"],
+  };
+  const relevanceOk = servedOriginals.every((q) => {
+    const comp = profileCompetencyById.get(q.competencyId);
+    if (!comp || typeof q.question !== "string" || q.question.length <= 10) return false;
+    if (!AI_MOCK) return true;
+    const keywords = COMPETENCY_KEYWORDS[q.competencyId] ?? [];
+    const text = q.question.toLowerCase();
+    return keywords.some((w) => text.includes(w));
+  });
+  step("each question's competency matches its content", relevanceOk, AI_MOCK ? "mock mode: a domain keyword for the competency is present in each question" : "live mode: competency id mapping only");
+  // Classification safeguard (PARTIAL_INTERVIEW_POLICY): a profile
+  // that is not fully verified must NOT carry a verified category —
+  // and a pending evaluation anywhere in the interview must block
+  // verification too. In this run the profile is provisional
+  // (Insufficient Evidence), so the verified label must be absent.
+  const compProf = compCompute.json?.profile;
+  const safeguardOk = Boolean(
+    compProf &&
+    (compProf.isFinal
+      ? compProf.status === "Complete" && typeof compProf.overallCategoryLabel === "string"
+      : compProf.overallCategoryLabel === null && compProf.overallCategory === null) &&
+    ((report.json?.pendingEvaluations ?? 0) === 0 || compProf.overallCategoryLabel === null),
+  );
+  step("classification safeguard: no verified category without full verification", safeguardOk, `status=${compProf?.status} isFinal=${compProf?.isFinal} overallCategoryLabel=${compProf?.overallCategoryLabel} pendingEvaluations=${report.json?.pendingEvaluations}`);
 
   // ── 11. Verified profile + monitoring ──────────────────────────────────
   const verified = await call("GET", "/api/assessments/profile/verified", studentToken);
@@ -411,7 +576,14 @@ async function main() {
   step("recruiter can fetch the interview report (owns application)", ivRecReport.status === 200 && typeof ivRecReport.json?.finalScore === "number" && Array.isArray(ivRecReport.json?.perQuestion), `final=${ivRecReport.json?.finalScore}`);
   const recApps = await call("GET", "/api/recruiter/applications", recruiterToken);
   const recApp = Array.isArray(recApps.json) ? recApps.json.find((r) => r.candidate_id === candidateId) : null;
-  step("recruiter applications list carries the competency chip fields", recApps.status === 200 && recApp?.competency_overall_score === compCompute.json?.profile?.overallScore && typeof recApp?.competency_category === "string", `score=${recApp?.competency_overall_score} category=${recApp?.competency_category}`);
+  // P1 F5: the list mirrors the stored profile — including a null
+  // verified category while the profile is provisional (the
+  // provisional band is shown by the chip component, not by this
+  // column; see the classification safeguard in §10c). Before the
+  // P0/P1 stabilization the stored category carried the provisional
+  // band, so this step used to require a string; now it requires
+  // exact equality with the profile.
+  step("recruiter applications list carries the competency chip fields", recApps.status === 200 && recApp?.competency_overall_score === compCompute.json?.profile?.overallScore && recApp?.competency_category === compCompute.json?.profile?.overallCategory && recApp?.competency_status === compCompute.json?.profile?.status, `score=${recApp?.competency_overall_score} category=${recApp?.competency_category} status=${recApp?.competency_status}`);
   const strangerEmail = `e2e-stranger-${RUN}@example.dev`;
   const regStranger = await call("POST", "/api/auth/register", null, {
     email: strangerEmail, password: "Test@1234", full_name: "E2E Stranger", role: "recruiter", company_name: "Other Corp",

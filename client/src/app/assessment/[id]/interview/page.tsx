@@ -116,7 +116,7 @@ function InterviewContent() {
   const [stage, setStage] = useState<Stage>("loading");
   const [assessmentStatus, setAssessmentStatus] = useState<string | null>(null);
   const [interview, setInterview] = useState<InterviewRow | null>(null);
-  const [genProvider, setGenProvider] = useState<"live" | "mock" | null>(null);
+  const [genProvider, setGenProvider] = useState<"live" | "deterministic" | null>(null);
   const [state, setState] = useState<InterviewSessionState | null>(null);
   const [report, setReport] = useState<SessionInterviewReport | null>(null);
 
@@ -453,7 +453,7 @@ function InterviewContent() {
         score.
       </div>
 
-      {genProvider === "mock" && (stage === "pre-start" || stage === "intro") ? (
+      {genProvider === "deterministic" && (stage === "pre-start" || stage === "intro") ? (
         <div className="as-alert as-alert-warn" role="note">
           <strong>AI-assisted (mock/demo).</strong> The interview questions and
           scoring use the demo evaluator because no live AI is connected — the

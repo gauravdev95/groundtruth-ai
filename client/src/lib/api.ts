@@ -923,7 +923,10 @@ export function generateInterview(id: string): Promise<{
   questionCount: number;
   roleId: string;
   frameworkVersion: string;
-  generationProvider: "live" | "mock";
+  /** "live" only when a live refine validated; "deterministic" when the
+   *  deterministic question bank was used (no live AI, or live refine
+   *  failed validation). The UI must label deterministic as demo. */
+  generationProvider: "live" | "deterministic";
   generationMethod: "llm" | "deterministic";
 }> {
   return authedRequest(

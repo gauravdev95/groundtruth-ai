@@ -82,6 +82,81 @@ LOCAL PASS is never a PRODUCTION PASS.
   and retries once on 429 after the 60 s LLM rate-limit window — the
   first extended run crashed at Q7 with 429 before this was added.
 
+## Harness modes — dual-mode E2E + live follow-up (P1 F5, 24 Nov 2026)
+
+`server/scripts/e2e-assessment.mjs` now runs in two modes, read from
+the environment exactly as the server does (`AI_MOCK` unset or `"true"`
+→ mock; `"false"` → live). Provider assertions are **mode-aware, not
+weakened**: each mode expects its own labels, and the four checks that
+used to assume mock behaviour are converted, not deleted.
+
+| | `AI_MOCK=true` (default) | `AI_MOCK=false` |
+|---|---|---|
+| Question generation (`generationProvider`) | `deterministic` | `live` |
+| Answer scoring (`evaluation.provider` / `method`) | `mock` / `deterministic` | `live` / `llm` |
+| Q2 Partial → follow-up | deterministic: the deliberate Partial **must** trigger exactly one follow-up | the model decides: follow-up **iff** a Partial occurred (max 1) — no outcome is forced |
+| Finished report `followUpsUsed` | exactly 1 | equals the follow-ups actually generated (0 or 1) |
+
+The four converted checks: (1) "exactly 7 pre-generated questions,
+provider matches the configured mode"; (2) "interview answer
+evaluated, provider metadata matches the configured mode"; (3) the
+Q2-follow-up check (mock: Partial must trigger it; live: the
+follow-up-iff-Partial invariant); (4) "finished report records the
+follow-up consistently" (mock additionally: exactly 1). Run:
+
+```bash
+# Mock mode (no key):
+BASE_URL=http://127.0.0.1:4000 node server/scripts/e2e-assessment.mjs
+# Live mode (server started with a real key; the script never sees it):
+AI_MOCK=false BASE_URL=http://127.0.0.1:4000 node server/scripts/e2e-assessment.mjs
+```
+
+New harness assertions in F5 (both modes unless noted):
+
+- **Provider metadata on scored evaluations** — every answer's
+  evaluation must carry `provider` + non-empty `model` + `method` +
+  all 5 dimensions + `status`, matching the configured mode.
+- **Classification safeguard** — a profile that is not fully verified
+  must carry NO verified category (`overallCategory` /
+  `overallCategoryLabel` null unless `isFinal` and status Complete);
+  a pending evaluation anywhere in the interview also blocks
+  verification.
+- **Question relevance (§10c)** — each served question carries a
+  competency from the role profile; ≥5 distinct competencies across
+  the 7 questions; all three question types present
+  (`project_specific` / `conceptual` / `engineering_scenario` — the
+  session now serves `questionType` per question for this check);
+  each question's competency matches its content (mock mode: a domain
+  keyword for the competency — e.g. "normalis" for Databases — is
+  present in the question text; live mode: id mapping only, since the
+  model rewords questions).
+- **Distinct answers** — Q1/Q3–Q7 each get their own realistic,
+  project-grounded answer (the old script repeated one generic answer
+  for Q3–Q7); Q2 keeps its deliberate Partial; the follow-up gets its
+  own databases-grounded answer. Answer-locking (duplicate 409) and
+  recruiter access controls (403s) are unchanged.
+
+### Live follow-up test (coordinator runs it — needs the live key)
+
+`server/scripts/live-followup-test.mjs` probes the follow-up path
+against live AI with one deliberately incomplete-but-relevant Q1
+answer (status codes only, admits uncertainty on versioning/auth).
+It aborts unless the server is actually in live mode
+(`generationProvider` must be `live` — a mock run is never reported
+as live evidence), prints provider + model per AI call, and records
+the model's ACTUAL outcome honestly (Complete / Partial / Missed —
+never manipulated to force Partial). If Partial, the follow-up must
+be generated + answered + scored live; otherwise it records that no
+follow-up was due. It never reads or prints any key.
+
+```bash
+AI_MOCK=false BASE_URL=http://127.0.0.1:4000 node server/scripts/live-followup-test.mjs
+# Exit 0: procedure completed with an honest record (a non-Partial
+# outcome is data, not a failure). Exit 1: protocol error, server not
+# in live mode, or a follow-up missing after a Partial outcome.
+# Paste the printed OUTCOME RECORD into the report as-is.
+```
+
 ## NOT TESTED / BLOCKED (never claimed)
 
 - **Production smoke tests** — need an authorised deployment.

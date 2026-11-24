@@ -92,6 +92,7 @@ export interface SessionAnswerEvaluation {
 export type EvaluationFailureKind =
   | "timeout"
   | "rate_limited"
+  | "auth_failed"
   | "server_error"
   | "network_error"
   | "invalid_response"
@@ -108,11 +109,16 @@ export type EvaluationState =
  *  (timeout / 429 / 5xx / network). Attempt 1 is the initial scoring
  *  at submit time, so at most 2 retries follow it. */
 export const EVALUATION_MAX_ATTEMPTS = 3;
-/** Total attempts allowed when every failure so far is an invalid model
- *  response (invalid JSON / failed schema validation): a permanent
- *  validation error is never retried indefinitely — 2 attempts, then
- *  permanently_failed. */
+/** Total attempts allowed when every failure so far is a non-transient
+ *  one (invalid model response, or an auth failure — a bad/revoked key
+ *  will not fix itself by retrying): a permanent error is never
+ *  retried indefinitely — 2 attempts, then permanently_failed. */
 export const EVALUATION_MAX_INVALID_RESPONSE_ATTEMPTS = 2;
+/** Total attempts allowed when every failure so far is an auth failure
+ *  (HTTP 401/403 — invalid, expired or revoked key). Same cap as an
+ *  invalid response: 2 attempts, then permanently_failed. A retry is
+ *  still useful after the key is fixed; it must not spin forever. */
+export const EVALUATION_MAX_AUTH_FAILED_ATTEMPTS = 2;
 /** Base delay (ms) between evaluation attempts; overridable in tests
  *  via EVAL_RETRY_BASE_DELAY_MS. The llm.ts per-HTTP-call retries
  *  (max 3, 500ms base) sit INSIDE one evaluation attempt — these
@@ -145,7 +151,14 @@ export function evaluationRetryDelayMs(attemptNumber: number, baseMs?: number): 
 
 export function maxAttemptsForFailureKinds(kinds: (EvaluationFailureKind | null)[]): number {
   const seen = kinds.filter((k): k is EvaluationFailureKind => k !== null);
-  if (seen.length > 0 && seen.every((k) => k === "invalid_response")) {
+  // Non-transient failures only (invalid response / auth failure):
+  // retrying the same broken key or the same broken response shape
+  // will not fix itself — 2 attempts, then permanently_failed. Any
+  // transient failure in the history earns the full 3 attempts.
+  if (
+    seen.length > 0 &&
+    seen.every((k) => k === "invalid_response" || k === "auth_failed")
+  ) {
     return EVALUATION_MAX_INVALID_RESPONSE_ATTEMPTS;
   }
   return EVALUATION_MAX_ATTEMPTS;
@@ -171,6 +184,16 @@ export function classifyEvaluationFailure(err: unknown): {
   }
   if (httpStatus === 429) {
     return { kind: "rate_limited", httpStatus, detail: "LLM provider error: HTTP 429" };
+  }
+  // Auth failures (bad / expired / revoked key) are their own kind —
+  // they must never be lumped in with 5xx: retrying with the same key
+  // will fail again, and the fix is a new key, not more attempts.
+  if (httpStatus === 401 || httpStatus === 403) {
+    return {
+      kind: "auth_failed",
+      httpStatus,
+      detail: `LLM provider auth failed: HTTP ${httpStatus}`,
+    };
   }
   if (/invalid JSON|schema validation/i.test(msg)) {
     return {
@@ -466,7 +489,7 @@ export async function scoreSessionAnswer(opts: {
     } catch (err) {
       // Live AI failed: retain the answer, mark the evaluation pending.
       // NEVER substitute a fabricated score. P0 F3: the failure is now
-      // classified (timeout / 429 / 5xx / network / invalid response)
+      // classified (timeout / 429 / auth / 5xx / network / invalid response)
       // and logged — the pre-F3 code swallowed it silently, which is
       // how a live answer stayed pending with no recorded cause.
       const failure = classifyEvaluationFailure(err);
@@ -649,7 +672,15 @@ function scoringContextFor(question: InterviewQuestionRow): {
 }
 
 /**
- * Retry the evaluation of one already-submitted answer.
+ * Retry the evaluation of one already-submitted answer — an original
+ *  answer (interview_answers) OR a follow-up answer
+ *  (interview_followups). P1 F5: follow-up evaluations previously had
+ *  no retry path at all — a live scoring failure on the follow-up left
+ *  it pending forever, with no attempt row and no way back. The
+ *  follow-up answer lives in interview_followups, but its attempts are
+ *  recorded in the same interview_evaluation_attempts table keyed by
+ *  the follow-up question id, and a successful retry surfaces in the
+ *  report via the completed attempt (see computeSessionReport).
  *
  * Ownership: candidate-owner only (same check as the session
  * endpoints — loadInterviewForCandidate, 404 for another candidate's
@@ -665,7 +696,7 @@ function scoringContextFor(question: InterviewQuestionRow): {
  * permanently_failed, or attempts exhausted → 409. Otherwise it runs
  * scoring attempts until success or the bounded budget is exhausted
  * (3 total for transient failures, 2 total when every failure is an
- * invalid model response), sleeping the exponential backoff (+ jitter)
+ * invalid model response or an auth failure), sleeping the exponential backoff (+ jitter)
  * between attempts. No fabricated score: if every attempt fails the
  * state is permanently_failed and the score stays null.
  */
@@ -688,17 +719,29 @@ export async function retryEvaluation(opts: {
   );
   if (!qRes.rows.length) throw new ApiError(404, "Question not found");
   const question = qRes.rows[0] as InterviewQuestionRow;
+  // Original answers live in interview_answers; follow-up answers live
+  // in interview_followups. A retry re-scores whichever stored answer
+  // exists — never an answer from the request.
+  let answerRow: Record<string, unknown> | null = null;
   const ansRes = await pool.query(
     `SELECT * FROM interview_answers WHERE question_id = $1`,
     [opts.questionId],
   );
-  if (!ansRes.rows.length) {
+  if (ansRes.rows.length) {
+    answerRow = ansRes.rows[0] as Record<string, unknown>;
+  } else {
+    const fuRes = await pool.query(
+      `SELECT * FROM interview_followups WHERE question_id = $1 AND interview_id = $2`,
+      [opts.questionId, opts.interviewId],
+    );
+    if (fuRes.rows.length) answerRow = fuRes.rows[0] as Record<string, unknown>;
+  }
+  if (!answerRow || !answerRow.answer) {
     throw new ApiError(
       404,
-      "No stored answer for this question — only submitted original answers can be retried",
+      "No stored answer for this question — only submitted original or follow-up answers can be retried",
     );
   }
-  const answerRow = ansRes.rows[0] as Record<string, unknown>;
   const storedAnswer = answerRow.answer as string;
   const answerEvaluation = (answerRow.evaluation as SessionAnswerEvaluation | null) ?? null;
   const answerScore =
@@ -819,10 +862,10 @@ export async function retryEvaluation(opts: {
   // backoff + jitter between them. Each iteration claims its attempt
   // row first (409 if a concurrent retry claimed it instead). The
   // budget is recomputed from the RECORDED failure kinds each
-  // iteration: all-invalid-response failures cap at 2 total attempts,
-  // anything else at 3 — so a timeout after an invalid response still
-  // earns its third attempt, while repeated invalid responses stop
-  // at two.
+  // iteration: all-invalid-response / all-auth failures cap at 2 total
+  // attempts, anything else at 3 — so a timeout after an invalid
+  // response still earns its third attempt, while repeated invalid
+  // responses stop at two.
   for (;;) {
     const current = await latestEvaluationAttempt(opts.interviewId, opts.questionId);
     const attemptNumber = (current?.attempt_number ?? 0) + 1;
@@ -1004,6 +1047,12 @@ function toPublicQuestion(
     category: q.category,
     competencyId: q.competency_id,
     difficulty: q.difficulty,
+    // P1 F5: how the question probes the competency (one of
+    // project_specific / conceptual / engineering_scenario, stored in
+    // context at generation time). A generic kind label — it carries
+    // no expected answer, rubric or question text, so it is safe to
+    // serve; the E2E harness asserts all three kinds are present.
+    questionType: (q.context?.questionType as string | undefined) ?? null,
     question: q.question,
     maxTimeSeconds: q.max_time_seconds,
     deadlineAt,
@@ -1276,6 +1325,29 @@ async function computeSessionReport(
       .reverse()
       .find((a) => a.state === "completed");
     const latestAttempt = qAttempts[qAttempts.length - 1] ?? null;
+    // P1 F5: a successful RETRY of the follow-up evaluation also lives
+    // on its attempt row (keyed by the follow-up question id) — the
+    // follow-up row itself is never rewritten by a retry. Prefer the
+    // completed follow-up attempt over the row's own (possibly pending)
+    // evaluation, exactly as for originals.
+    const fuAttempts = fu
+      ? (attemptsByQuestion.get(fu.question_id as string) ?? [])
+      : [];
+    const fuCompletedAttempt = [...fuAttempts]
+      .reverse()
+      .find((a) => a.state === "completed");
+    const fuEffectiveEval =
+      (fuCompletedAttempt?.evaluation as Record<string, unknown> | undefined) ??
+      (fuAns?.evaluation as Record<string, unknown> | undefined) ??
+      null;
+    const fuEffectiveScore =
+      fuCompletedAttempt &&
+      fuCompletedAttempt.score !== null &&
+      fuCompletedAttempt.score !== undefined
+        ? Number(fuCompletedAttempt.score)
+        : fuAns && fuAns.score !== null && fuAns.score !== undefined
+          ? Number(fuAns.score)
+          : null;
     // Effective score: a follow-up answer replaces the original score for
     // the competency (the follow-up re-tests the same weak point).
     // Otherwise a completed RETRY attempt supplies the score — the
@@ -1288,13 +1360,13 @@ async function computeSessionReport(
       completedAttempt && completedAttempt.score !== null && completedAttempt.score !== undefined
         ? Number(completedAttempt.score)
         : null;
-    const effectiveEval = (fuAns?.evaluation as Record<string, unknown> | undefined) ??
+    const effectiveEval = fuEffectiveEval ??
       retryEval ??
       (ans?.evaluation as Record<string, unknown> | undefined) ??
       null;
     const effectiveScore =
-      fuAns && fuAns.score !== null && fuAns.score !== undefined
-        ? Number(fuAns.score)
+      fuEffectiveScore !== null
+        ? fuEffectiveScore
         : retryScore !== null
           ? retryScore
           : ans && ans.score !== null && ans.score !== undefined
@@ -1365,9 +1437,10 @@ async function computeSessionReport(
             question:
               questions.find((x) => x.id === fu.question_id)?.question ?? "",
             answer: (fu.answer as string | undefined) ?? null,
-            score:
-              fu.score !== null && fu.score !== undefined ? Number(fu.score) : null,
-            evaluation: (fu.evaluation as Record<string, unknown> | undefined) ?? null,
+            // P1 F5: the retried score/evaluation when a follow-up retry
+            // completed (attempt row), else the row's own values.
+            score: fuEffectiveScore,
+            evaluation: fuEffectiveEval,
           }
         : null,
       timeSpentSeconds: spent,
@@ -1844,6 +1917,23 @@ export async function submitSessionAnswer(opts: {
           WHERE question_id = $4`,
         [answer, JSON.stringify(evaluation), score, opts.questionId],
       );
+      // P1 F5: record the initial scoring attempt (attempt 1) for the
+      // follow-up too — previously a live follow-up scoring failure
+      // left no attempt row at all, so there was nothing to retry
+      // from and no recorded failure kind. Same shape as originals.
+      await recordEvaluationAttempt(client, {
+        interviewId: opts.interviewId,
+        questionId: opts.questionId,
+        attemptNumber: 1,
+        state: evaluation.status === "scored" ? "completed" : "retryable_failed",
+        failureKind: evaluation.failureKind ?? null,
+        failureDetail: evaluation.failureDetail ?? null,
+        provider: evaluation.provider,
+        model: evaluation.model,
+        evaluation: evaluation as unknown as Record<string, unknown>,
+        score,
+        durationMs: scoringDurationMs,
+      });
     } else {
       await client.query(
         `INSERT INTO interview_answers
