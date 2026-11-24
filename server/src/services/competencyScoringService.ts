@@ -24,7 +24,7 @@
 //     No Date.now(), no randomness, no LLM in this module.
 //
 // PROVISIONAL vs VERIFIED (classification rule
-// `provisional-vs-verified-v2`, see CLASSIFICATION_RULE_VERSION):
+// `provisional-vs-verified-v3`, see CLASSIFICATION_RULE_VERSION):
 //   - `provisionalScore` / `provisionalCategory` are ALWAYS computable
 //     from the sources that are present (renormalised, labelled as
 //     provisional). They are a working figure, never a verified result.
