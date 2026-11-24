@@ -45,6 +45,11 @@ function VerifiedContent() {
 
   const latest = data.latestAssessment;
   const verified = data.verificationStatus === "Verified";
+  /** G6: a verified competency category exists only when the server
+   *  assigned one. `isFinal` is also true for "Practical Threshold Not
+   *  Met", a status with NO verified category — so "Final result" (and
+   *  the green chip) must key off the category, not off isFinal. */
+  const competencyVerified = Boolean(data.competencyProfile?.verifiedCategory);
 
   return (
     <div className="st-stack">
@@ -262,16 +267,16 @@ function VerifiedContent() {
       </section>
 
       {data.competencyProfile && latest ? (
-        <section className="st-panel" aria-label="Final competency profile">
+        <section className="st-panel" aria-label={competencyVerified ? "Final competency profile" : "Provisional competency profile"}>
           <div className="st-panel-head">
             <div>
-              <h2>Final competency profile</h2>
+              <h2>{competencyVerified ? "Final competency profile" : "Provisional competency profile"}</h2>
               <p className="st-panel-desc">
                 {data.competencyProfile.roleName} · Framework{" "}
                 {data.competencyProfile.frameworkVersion} ·{" "}
-                {data.competencyProfile.isFinal
+                {competencyVerified
                   ? "Final result"
-                  : "Provisional — missing sources, not a final category"}
+                  : "Provisional result — no verified category yet"}
               </p>
             </div>
             <span className="as-score-num">
@@ -281,17 +286,20 @@ function VerifiedContent() {
               <small> / 100</small>
             </span>
           </div>
+          <p className="st-panel-desc" style={{ marginTop: 4 }}>
+            {competencyVerified ? "Verified score" : "Provisional score"}
+          </p>
           <p style={{ marginTop: 12 }}>
             <span
-              className={`st-chip ${data.competencyProfile.isFinal ? "st-chip-green" : "st-chip-amber"}`}
+              className={`st-chip ${competencyVerified ? "st-chip-green" : "st-chip-amber"}`}
               style={{ fontSize: 13, padding: "6px 12px" }}
             >
-              {data.competencyProfile.isFinal
+              {competencyVerified
                 ? `${data.competencyProfile.status}${data.competencyProfile.overallCategoryLabel ? ` · ${data.competencyProfile.overallCategoryLabel}` : ""}`
                 : `Provisional · ${data.competencyProfile.status}${data.competencyProfile.provisionalCategoryLabel ? ` · ${data.competencyProfile.provisionalCategoryLabel}` : ""}`}
             </span>
           </p>
-          {!data.competencyProfile.isFinal ? (
+          {!competencyVerified ? (
             <div className="as-alert as-alert-warn" role="note" style={{ marginTop: 12 }}>
               <strong>Provisional — not a final result.</strong> There is no
               verified competency category yet — the score above is

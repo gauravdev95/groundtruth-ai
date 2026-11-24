@@ -48,7 +48,7 @@ export function CompetencyProfileView({ profile }: { profile: CompetencyProfileV
           <div>
             <h2>Competency profile — {profile.roleName}</h2>
             <p className="st-panel-desc">
-              Final assessment result · Framework {profile.frameworkVersion}
+              {verified ? "Final assessment result" : "Provisional result"} · Framework {profile.frameworkVersion}
               {profile.roleResolvedFrom === "interview"
                 ? " · Role from your completed interview"
                 : ""}

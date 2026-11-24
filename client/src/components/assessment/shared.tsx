@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { AssessmentStatus } from "@/lib/api";
+import type { AssessmentStatus, SessionInterviewReport } from "@/lib/api";
 
 /** Status chip for an assessment row — same palette as the student chips. */
 export function StatusChip({ status }: { status: string }) {
@@ -105,6 +105,67 @@ export function BackToHub() {
     <Link href="/assessment" className="st-btn st-btn-outline st-btn-sm">
       ← All assessments
     </Link>
+  );
+}
+
+/** Phase 2 G1.4 — interview completeness for a SessionInterviewReport.
+ *  Prefers the server fields (interviewComplete / provisionalNote /
+ *  questionsScored / questionsRequired) when present; derives the same
+ *  values from `perQuestion` + `pendingEvaluations` when they are
+ *  absent (older responses, or the backend SessionReport fields not
+ *  landed yet). Never invents a "complete" verdict: with no questions
+ *  at all the coverage is unknown (`known: false`) and the marker
+ *  renders nothing. */
+export function interviewCoverage(report: SessionInterviewReport): {
+  complete: boolean;
+  questionsScored: number;
+  questionsRequired: number;
+  provisionalNote: string | null;
+  known: boolean;
+} {
+  const questionsScored =
+    report.questionsScored ??
+    report.perQuestion.filter((p) => p.score !== null).length;
+  const questionsRequired = report.questionsRequired ?? report.perQuestion.length;
+  const known = questionsRequired > 0;
+  const complete =
+    report.interviewComplete ??
+    (known && report.pendingEvaluations === 0 && questionsScored >= questionsRequired);
+  const provisionalNote =
+    report.provisionalNote ??
+    (complete || !known
+      ? null
+      : `provisional — ${questionsScored} of ${questionsRequired} questions scored`);
+  return { complete, questionsScored, questionsRequired, provisionalNote, known };
+}
+
+/** Provisional/final marker for an interview report (Phase 2 G1.4).
+ *  Rendered in BOTH interview-report UIs (candidate interview page and
+ *  RecruiterInterviewReport). Incomplete: amber "Provisional — N of M
+ *  questions scored" plus the server coverage note when present.
+ *  Complete: green "Final interview score — all M questions scored".
+ *  Nothing when coverage is unknown. */
+export function InterviewCoverageNote({ report }: { report: SessionInterviewReport }) {
+  const coverage = interviewCoverage(report);
+  if (!coverage.known) return null;
+  if (coverage.complete) {
+    return (
+      <div className="as-alert as-alert-success" role="note" style={{ marginTop: 12 }}>
+        <strong>
+          Final interview score — all {coverage.questionsRequired} question
+          {coverage.questionsRequired === 1 ? "" : "s"} scored.
+        </strong>
+      </div>
+    );
+  }
+  return (
+    <div className="as-alert as-alert-warn" role="note" style={{ marginTop: 12 }}>
+      <strong>
+        Provisional — {coverage.questionsScored} of {coverage.questionsRequired} questions scored.
+      </strong>{" "}
+      {coverage.provisionalNote ? `${coverage.provisionalNote}. ` : ""}
+      The interview score is provisional until every required question is evaluated.
+    </div>
   );
 }
 

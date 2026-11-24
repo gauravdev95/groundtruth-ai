@@ -15,6 +15,7 @@ import {
   BackToHub,
   ErrorState,
   InlineError,
+  InterviewCoverageNote,
   LoadingState,
   ScoreBar,
   prettyKey,
@@ -832,6 +833,7 @@ function InterviewReportView({ report }: { report: SessionInterviewReport }) {
           once they are evaluated.
         </div>
       ) : null}
+      <InterviewCoverageNote report={report} />
 
       <h3 style={{ marginTop: 18 }}>Scoring dimensions</h3>
       <div className="st-stack" style={{ marginTop: 10, gap: 12 }}>
@@ -855,7 +857,7 @@ function InterviewReportView({ report }: { report: SessionInterviewReport }) {
                   score={c.score}
                   hint={
                     c.category
-                      ? `Category: ${c.category} · ${c.questionsAnswered} question(s) answered`
+                      ? `Interview-only band (provisional): ${c.category} · ${c.questionsAnswered} question(s) answered`
                       : `${c.questionsAnswered} question(s) answered`
                   }
                 />

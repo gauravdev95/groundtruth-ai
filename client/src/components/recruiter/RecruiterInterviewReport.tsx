@@ -1,6 +1,6 @@
 "use client";
 
-import { ScoreBar, prettyKey } from "@/components/assessment/shared";
+import { InterviewCoverageNote, ScoreBar, prettyKey } from "@/components/assessment/shared";
 import type { SessionInterviewReport } from "@/lib/api";
 
 // Phase F — recruiter interview breakdown. The candidate's completed AI
@@ -97,6 +97,7 @@ export function RecruiterInterviewReport({ report }: { report: SessionInterviewR
           once they are evaluated.
         </div>
       ) : null}
+      <InterviewCoverageNote report={report} />
 
       <h3 style={{ marginTop: 18 }}>Scoring dimensions</h3>
       <div className="st-stack" style={{ marginTop: 10, gap: 12 }}>
@@ -120,7 +121,7 @@ export function RecruiterInterviewReport({ report }: { report: SessionInterviewR
                   score={c.score}
                   hint={
                     c.category
-                      ? `Category: ${c.category} · ${c.questionsAnswered} question(s) answered`
+                      ? `Interview-only band (provisional): ${c.category} · ${c.questionsAnswered} question(s) answered`
                       : `${c.questionsAnswered} question(s) answered`
                   }
                 />
