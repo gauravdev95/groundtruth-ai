@@ -296,13 +296,23 @@ function assertScoreRange(value: number, label: string): void {
   }
 }
 
-/** Category for a 0–100 score, using the framework's configured categories. */
+/** Category for a 0–100 score, using the framework's configured categories.
+ *  Categories are stored with integer bounds (0–39, 40–59, …) but blended
+ *  scores are fractional — 59.97 must land in L2, not in a gap. Ranges
+ *  are therefore read half-open: [min, next.min), with the last category
+ *  closed at 100. Integer scores map exactly as before (39→L1, 40→L2,
+ *  59→L2, 60→L3, 79→L3, 80→L4, 100→L4). */
 export function categoryForScore(
   score: number,
   framework: CompetencyFramework = getFramework(),
 ): ProficiencyCategory {
   assertScoreRange(score, "score");
-  const cat = framework.categories.find((c) => score >= c.min && score <= c.max);
+  const sorted = [...framework.categories].sort((a, b) => a.min - b.min);
+  const cat = sorted.find(
+    (c, i) =>
+      score >= c.min &&
+      (i === sorted.length - 1 ? score <= c.max : score < sorted[i + 1].min),
+  );
   if (!cat) {
     throw new Error(
       `competency framework ${framework.version}: no category covers score ${score}`,

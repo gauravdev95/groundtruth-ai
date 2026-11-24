@@ -46,6 +46,11 @@ import {
 } from "../services/interviewSession";
 import { buildVerifiedProfile, getCandidateEvidenceForRecruiter } from "../services/verified";
 import {
+  computeCompetencyProfileForAssessment,
+  getCompetencyProfileForCandidate,
+  getCompetencyProfileForRecruiter,
+} from "../services/competencyProfile";
+import {
   recordEvent,
   listEvents,
   buildActivitySummary,
@@ -886,6 +891,61 @@ router.get(
       return;
     }
     res.status(404).json({ error: "No interview report yet for this interview." });
+  }),
+);
+
+// ── Final competency profile (Phase E) ───────────────────────────────────
+// POST /:id/competency/compute — candidate (owner) computes the final
+// profile from the three real sources (evaluation + completed interview
+// + verified evidence). Deterministic and idempotent: the same inputs
+// return the stored row, never a duplicate; a final profile is never
+// rewritten. GET /:id/competency — the same stored profile for the
+// owning candidate, or an authorized recruiter/admin (application
+// ownership gate, same as the interview report). 404 until computed.
+// The profile is an assessment result only — it never rejects or hires
+// anyone; recruiters decide. No automatic decision is ever returned.
+router.post(
+  "/:id/competency/compute",
+  requireRole("candidate"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const parsed = z
+      .object({ roleId: z.string().min(1).max(100).optional() })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
+    }
+    const id = await candidateId(req);
+    // Ownership first: only the assessment's own candidate may compute.
+    await loadAssessmentForCandidate(req.params.id, id);
+    const result = await computeCompetencyProfileForAssessment(req.params.id, {
+      roleId: parsed.data.roleId,
+    });
+    res.status(result.fresh ? 201 : 200).json(result);
+  }),
+);
+
+router.get(
+  "/:id/competency",
+  requireRole("candidate", "recruiter", "admin"),
+  asyncHandler(async (req: AuthRequest, res) => {
+    if (!req.user) throw new ApiError(401, "Unauthorized");
+    if (req.user.role === "candidate") {
+      const id = await candidateId(req);
+      res.json(
+        await getCompetencyProfileForCandidate({
+          assessmentId: req.params.id,
+          candidateId: id,
+        }),
+      );
+      return;
+    }
+    res.json(
+      await getCompetencyProfileForRecruiter({
+        assessmentId: req.params.id,
+        recruiterUserId: req.user.sub,
+        isAdmin: req.user.role === "admin",
+      }),
+    );
   }),
 );
 

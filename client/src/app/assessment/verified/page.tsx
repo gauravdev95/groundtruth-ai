@@ -250,6 +250,9 @@ function VerifiedContent() {
               <Link href={`/assessment/${latest.id}/interview`} className="st-btn st-btn-outline st-btn-sm">
                 Interview
               </Link>
+              <Link href={`/assessment/${latest.id}/competency`} className="st-btn st-btn-outline st-btn-sm">
+                Competency profile
+              </Link>
               <Link href={`/assessment/${latest.id}/report`} className="st-btn st-btn-outline st-btn-sm">
                 Monitoring report
               </Link>
@@ -257,6 +260,48 @@ function VerifiedContent() {
           </div>
         )}
       </section>
+
+      {data.competencyProfile && latest ? (
+        <section className="st-panel" aria-label="Final competency profile">
+          <div className="st-panel-head">
+            <div>
+              <h2>Final competency profile</h2>
+              <p className="st-panel-desc">
+                {data.competencyProfile.roleName} · Framework{" "}
+                {data.competencyProfile.frameworkVersion} ·{" "}
+                {data.competencyProfile.isFinal
+                  ? "Final result"
+                  : "Provisional — missing sources, not a final category"}
+              </p>
+            </div>
+            <span className="as-score-num">
+              {data.competencyProfile.overallScore === null
+                ? "—"
+                : Math.round(data.competencyProfile.overallScore)}
+              <small> / 100</small>
+            </span>
+          </div>
+          <p style={{ marginTop: 12 }}>
+            <span
+              className={`st-chip ${data.competencyProfile.isFinal ? "st-chip-green" : "st-chip-amber"}`}
+              style={{ fontSize: 13, padding: "6px 12px" }}
+            >
+              {data.competencyProfile.status}
+              {data.competencyProfile.overallCategoryLabel
+                ? ` · ${data.competencyProfile.overallCategoryLabel}`
+                : ""}
+            </span>
+          </p>
+          <p style={{ marginTop: 14 }}>
+            <Link
+              href={`/assessment/${latest.id}/competency`}
+              className="st-btn st-btn-blue st-btn-sm"
+            >
+              View full competency profile
+            </Link>
+          </p>
+        </section>
+      ) : null}
 
       <div>
         <BackToHub />

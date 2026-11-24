@@ -781,7 +781,10 @@ function InterviewContent() {
         <Link href={`/assessment/${id}/evaluation`} className="st-btn st-btn-outline st-btn-sm">
           Evaluation
         </Link>
-        <Link href={`/assessment/${id}/verified`} className="st-btn st-btn-outline st-btn-sm">
+        <Link href={`/assessment/${id}/competency`} className="st-btn st-btn-outline st-btn-sm">
+          Competency profile
+        </Link>
+        <Link href="/assessment/verified" className="st-btn st-btn-outline st-btn-sm">
           Verified profile
         </Link>
       </div>

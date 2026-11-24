@@ -2,6 +2,10 @@ import { pool } from "../config/db";
 import { ApiError } from "../middleware/errorHandler";
 import { loadFullProfile, computeCompleteness } from "./student";
 import { getEvaluation } from "./evaluation";
+import {
+  getStoredCompetencyProfile,
+  type StoredCompetencyProfile,
+} from "./competencyProfile";
 
 // ── Final verified engineering profile ─────────────────────────────────────
 // Aggregates completion + strength + verified skills + assessment +
@@ -47,6 +51,11 @@ export interface VerifiedProfile {
     submittedAt: string | null;
   } | null;
   interviewScore: number | null;
+  /** Final competency profile for the latest assessment, when one has
+   *  been computed (Phase E). Null until computed; a non-final profile
+   *  (Incomplete / Insufficient Evidence) is provisional, not a final
+   *  verified category. */
+  competencyProfile: StoredCompetencyProfile | null;
   verificationStatus: VerificationStatus;
   verificationDate: string | null;
   evidence: Record<string, unknown>;
@@ -116,7 +125,16 @@ export async function buildVerifiedProfile(
     integrityBlock = integrity.rows.length > 0;
   }
   let status: VerificationStatus = "Not Assessed";
+  let competencyProfile: StoredCompetencyProfile | null = null;
   if (latest) {
+    // Final competency profile for the latest assessment, when computed.
+    // A missing table (pre-012 database) must not break the verified
+    // profile — the profile is simply absent until migration 012 lands.
+    try {
+      competencyProfile = await getStoredCompetencyProfile(String(latest.id));
+    } catch {
+      competencyProfile = null;
+    }
     if (["active", "submitted", "evaluating", "ready", "draft"].includes(latest.status as string)) {
       status = "Assessment Pending";
     } else if (latest.status === "completed" && evaluation) {
@@ -160,6 +178,7 @@ export async function buildVerifiedProfile(
         }
       : null,
     interviewScore,
+    competencyProfile,
     verificationStatus: status,
     verificationDate:
       status === "Verified" && latest?.submitted_at

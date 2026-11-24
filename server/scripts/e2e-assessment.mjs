@@ -314,6 +314,18 @@ async function main() {
   const report = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
   step("interview report readable after finish", report.status === 200 && typeof report.json?.finalScore === "number", `final=${report.json?.finalScore}`);
 
+  // ── 10b. Final competency profile (Phase E) ──────────────────────────
+  const compEarly = await call("GET", `/api/assessments/${asmId}/competency`, studentToken);
+  step("competency profile 404 before compute", compEarly.status === 404, `HTTP ${compEarly.status}`);
+  const compCompute = await call("POST", `/api/assessments/${asmId}/competency/compute`, studentToken, {});
+  step("competency profile computes (fresh, 201)", compCompute.status === 201 && compCompute.json?.fresh === true && compCompute.json?.profile?.id, `HTTP ${compCompute.status} status=${compCompute.json?.profile?.status}`);
+  step("competency profile has role + framework + 5 competencies + formula", compCompute.json?.profile?.roleId === "backend-developer" && compCompute.json?.profile?.frameworkVersion === "v1.0.0" && compCompute.json?.profile?.competencies?.length === 5 && compCompute.json?.profile?.formula === "S = C*0.50 + I*0.30 + E*0.20", `role=${compCompute.json?.profile?.roleId} status=${compCompute.json?.profile?.status}`);
+  step("competency profile status is a valid safeguard state", ["Complete", "Incomplete", "Insufficient Evidence", "Practical Threshold Not Met"].includes(compCompute.json?.profile?.status), `status=${compCompute.json?.profile?.status}`);
+  const compAgain = await call("POST", `/api/assessments/${asmId}/competency/compute`, studentToken, {});
+  step("recompute is idempotent (200, same stored row)", compAgain.status === 200 && compAgain.json?.fresh === false && compAgain.json?.profile?.id === compCompute.json?.profile?.id, `HTTP ${compAgain.status}`);
+  const compGet = await call("GET", `/api/assessments/${asmId}/competency`, studentToken);
+  step("competency profile readable by owning candidate", compGet.status === 200 && compGet.json?.id === compCompute.json?.profile?.id, `HTTP ${compGet.status}`);
+
   // ── 11. Verified profile + monitoring ──────────────────────────────────
   const verified = await call("GET", "/api/assessments/profile/verified", studentToken);
   step("verified profile built", verified.status === 200 && verified.json?.verificationStatus, `status=${verified.json?.verificationStatus}`);
@@ -339,6 +351,8 @@ async function main() {
   step("report contains integrity findings", monReport.status === 200 && Array.isArray(monReport.json?.integrityFindings), `findings=${monReport.json?.integrityFindings?.length}`);
   const evSkills = await call("GET", `/api/assessments/verified-skills/${candidateId}`, recruiterToken);
   step("recruiter can inspect verified skills + evidence", evSkills.status === 200, `HTTP ${evSkills.status}`);
+  const compRec = await call("GET", `/api/assessments/${asmId}/competency`, recruiterToken);
+  step("recruiter can fetch the same competency profile (owns application)", compRec.status === 200 && compRec.json?.id === compCompute.json?.profile?.id, `HTTP ${compRec.status}`);
   const otherRec = await call("GET", `/api/assessments/${asmId}/monitoring/report`, studentToken);
   step("candidate cannot fetch recruiter report as candidate role", otherRec.status === 403, `HTTP ${otherRec.status}`);
 

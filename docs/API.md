@@ -84,7 +84,7 @@ Verified end-to-end 23 Nov 2026: API flow 69/69, integrated E2E 28/28.
 
 ## Assessments — `/api/assessments`
 
-34 handlers: profile analyze/strength/recommendations/verified,
+36 handlers: profile analyze/strength/recommendations/verified,
 demo project, project select/analyze (+ GitHub URL), assessment CRUD,
 challenge generate, consent, start, files, events, monitoring,
 execution session/status/run/test (local `unshare` sandbox — Judge0 is
@@ -116,6 +116,27 @@ At most ONE follow-up per interview (Partial answers only, stored in
 `interview_followups`). Legacy `POST /interviews/:id/answer` is
 insert-once (409 on re-submit) and creates no follow-ups. GitHub-based
 assessment returns 409 (no GitHub OAuth yet).
+
+Competency profile (Phase E, final profiles — same directive, local-only):
+`POST /:id/competency/compute` (candidate, owner only; optional
+`{roleId}`) computes the final profile from the three real sources —
+completed evaluation (coding, 50%), completed interview (30%) and
+independently verified evidence (20%) — via `competencyScoringService`
+(S = C*0.50 + I*0.30 + E*0.20, framework v1.0.0) and stores it immutably
+in `competency_results` (migration 012). Deterministic and idempotent:
+same inputs return the stored row (201 fresh / 200 stored), never a
+duplicate; a final profile (Complete / Practical Threshold Not Met) is
+never rewritten, a non-final draft refreshes when its inputs complete.
+Missing sources do not block computation — the profile is Incomplete /
+Insufficient Evidence / Not Assessed and flagged non-final (its category
+is provisional until the required sources complete). Coding below the
+practical minimum (40) → status "Practical Threshold Not Met", overall
+category capped at L2. `GET /:id/competency` returns the same stored
+profile for the owning candidate, or an authorized recruiter/admin
+(application-ownership gate); 404 until computed. The profile is an
+assessment result only — it never rejects or hires anyone; recruiters
+decide. `GET /profile/verified` also carries the latest assessment's
+stored profile as `competencyProfile` (null until computed).
 
 ## Messages / Notifications / Contact
 

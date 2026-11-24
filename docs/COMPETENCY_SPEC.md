@@ -105,3 +105,62 @@ Pure arithmetic. No LLM decides any score, category or status.
   (e.g. per-answer dimension scores from `interview.ts`) feeds the service
   as *input numbers only* and must stay labelled mock/live at the source.
 - Judge0 is NOT configured — nothing here claims code-execution results.
+
+## 7. Phase E — final competency profiles (integration)
+
+Implemented 24 Nov 2026 (local only, no push/deploy). Service
+`server/src/services/competencyProfile.ts`; migration
+`infra/postgres/012_competency_profiles.sql`; endpoints
+`POST /:id/competency/compute` + `GET /:id/competency`
+(`server/src/routes/assessments.ts`); candidate UI
+`client/src/app/assessment/[id]/competency/page.tsx` +
+`client/src/components/assessment/CompetencyProfile.tsx` (reused by the
+recruiter evidence view in Phase F).
+
+- **Sources.** C = the completed evaluation's overall score, applied per
+  competency only where the coding task exercised it (skill overlap with
+  the challenge + evaluation text). I = per-competency scores from the
+  stored immutable interview report (only a completed interview supplies
+  I). E = independently verified evidence: verified skills
+  (functional score from the evaluation that verified them), GitHub/other
+  verification rows (`verification_results.score`), and candidate
+  projects (evidence items only — no numeric score). The one genuine
+  overlap — a verified skill whose evidence points at the same
+  evaluation that produced C — lists `evaluation:<assessmentId>` in
+  both sources and is counted ONCE by the scoring service's dedup.
+- **Storage.** `competency_results` (010) extended by 012 with
+  `assessment_id` / `interview_id` / `evaluation_id` / `inputs_hash`,
+  a UNIQUE `(assessment_id, framework_version)` index (one stored
+  profile per assessment per version) and a BEFORE UPDATE immutability
+  trigger (DELETE allowed). The stored `result` JSONB holds the full
+  profile + framework snapshot + formula (`S = C*0.50 + I*0.30 + E*0.20`,
+  formula version 1) + strengths + improvement areas + per-competency
+  evidence references + source summary.
+- **Safeguards.** Practical minimum (coding < 40) → "Practical Threshold
+  Not Met", category capped at L2. Missing source → Incomplete /
+  Insufficient Evidence / Not Assessed, never a silent zero; the profile
+  carries `isFinal: false` until Complete (or Practical Threshold Not
+  Met) — its category is provisional until the required sources complete.
+  No automatic rejection/hiring decision — the profile is an assessment
+  result; recruiters decide.
+- **Idempotency.** Same source snapshot (SHA-256 `inputs_hash`) →
+  stored row returned, no duplicate. Changed inputs refresh a non-final
+  draft (DELETE + INSERT — UPDATE is rejected by the trigger) and never
+  touch a final profile. A new framework version computes a new row;
+  historical rows are untouched.
+- **Bug fixed in passing (Phase B, exposed by Phase E).**
+  `categoryForScore` in `competencyScoringService.ts` used closed
+  integer ranges, so a fractional blended score such as 59.97 fell in
+  the gap between L2 (40–59) and L3 (60–79) and threw. Ranges are now
+  read half-open ([min, next.min), last closed at 100); integer
+  boundaries map exactly as before (39→L1, 40→L2, 59→L2, 60→L3,
+  79→L3, 80→L4, 100→L4) and all 18 Phase B tests still pass.
+- **Tests.** `server/tests/competency-profile.test.ts` (11) +
+  `server/tests/migration-012.test.ts` (2): all-three-sources Complete,
+  missing interview → Incomplete, missing evidence → Insufficient
+  Evidence, no sources → Not Assessed, practical threshold cap, no
+  double-counting, deterministic repeat, draft refresh / final
+  immutability, framework-version history, unauthorized access, 404
+  before compute. E2E (`server/scripts/e2e-assessment.mjs`) gains 7
+  competency steps (404 before compute → compute 201 → recompute
+  idempotent → candidate GET → recruiter GET).

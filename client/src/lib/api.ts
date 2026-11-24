@@ -310,6 +310,10 @@ export interface VerifiedProfile {
     submittedAt: string | null;
   } | null;
   interviewScore: number | null;
+  /** Final competency profile for the latest assessment, when computed
+   *  (Phase E). Null until computed; a non-final profile (Incomplete /
+   *  Insufficient Evidence) is provisional, not a final result. */
+  competencyProfile?: CompetencyProfileView | null;
   verificationStatus: string;
   verificationDate: string | null;
   evidence: Record<string, unknown>;
@@ -974,6 +978,113 @@ export function fetchInterviewReport(
 ): Promise<SessionInterviewReport> {
   return authedRequest<SessionInterviewReport>(
     `/api/assessments/interviews/${encodeURIComponent(interviewId)}/report`,
+  );
+}
+
+// ── Final competency profile (Phase E) ───────────────────────────────────
+// The stored profile for one assessment: overall + per-competency scores
+// blended S = C*0.50 + I*0.30 + E*0.20 from the real coding evaluation,
+// the completed interview and independently verified evidence. `isFinal`
+// is false until the profile is Complete (or Practical Threshold Not
+// Met) — until then the category shown is provisional and the missing
+// sources must complete first. The profile is an assessment result only:
+// it never rejects or hires anyone — recruiters decide.
+
+export interface CompetencyProfileCompetency {
+  competencyId: string;
+  competencyName: string;
+  weight: number;
+  codingScore: number | null;
+  interviewScore: number | null;
+  evidenceScore: number | null;
+  score: number | null;
+  category: string | null;
+  categoryLabel: string | null;
+  status: "Assessed" | "Incomplete" | "Insufficient Evidence" | "Not Assessed";
+  evidenceProvided: number;
+  evidenceRequired: number;
+  evidenceCoveragePercent: number;
+  dedupedEvidenceIds: string[];
+  sourcesPresent: string[];
+  sourcesMissing: string[];
+  practicalMinimumMet: boolean;
+  notes: string[];
+}
+
+export interface CompetencyProfileView {
+  id: string;
+  assessmentId: string;
+  candidateId: string;
+  interviewId: string | null;
+  evaluationId: string | null;
+  roleId: string;
+  roleName: string;
+  roleResolvedFrom: "interview" | "explicit" | "profile" | "default";
+  frameworkVersion: string;
+  overallScore: number | null;
+  overallCategory: string | null;
+  overallCategoryLabel: string | null;
+  status: "Complete" | "Incomplete" | "Insufficient Evidence" | "Practical Threshold Not Met";
+  isFinal: boolean;
+  componentScores: { coding: number | null; interview: number | null; evidence: number | null };
+  competencies: CompetencyProfileCompetency[];
+  evidenceCoveragePercent: number;
+  confidence: "high" | "medium" | "low";
+  strengths: string[];
+  improvementAreas: string[];
+  evidenceReferences: {
+    competencyId: string;
+    competencyName: string;
+    items: { id: string; kind: string; label: string; score: number | null }[];
+  }[];
+  formulaVersion: string;
+  formula: string;
+  frameworkSnapshot: {
+    version: string;
+    categories: { id: string; label: string; min: number; max: number; description: string }[];
+    componentWeights: { coding: number; interview: number; evidence: number };
+    practicalMinimumCodingScore: number;
+  };
+  sources: {
+    evaluation: { id: string; overallScore: number | null } | null;
+    interview: { id: string; finalScore: number | null } | null;
+    evidenceItems: number;
+  };
+  notes: string[];
+  computedAt: string;
+}
+
+export interface ComputeCompetencyProfileResult {
+  profile: CompetencyProfileView;
+  /** True when this call computed and stored a fresh row. */
+  fresh: boolean;
+  recomputed: boolean;
+  note: string | null;
+}
+
+/** Compute (or return the stored) final competency profile for an
+ *  assessment. Idempotent: the same inputs return the stored row, never
+ *  a duplicate. A final profile is never rewritten. */
+export function computeCompetencyProfile(
+  assessmentId: string,
+  roleId?: string,
+): Promise<ComputeCompetencyProfileResult> {
+  return authedRequest<ComputeCompetencyProfileResult>(
+    `/api/assessments/${encodeURIComponent(assessmentId)}/competency/compute`,
+    {
+      method: "POST",
+      body: JSON.stringify(roleId ? { roleId } : {}),
+    },
+  );
+}
+
+/** The stored profile. Throws ApiHttpError (status 404) when no profile
+ *  has been computed for this assessment yet. */
+export function fetchCompetencyProfile(
+  assessmentId: string,
+): Promise<CompetencyProfileView> {
+  return authedRequest<CompetencyProfileView>(
+    `/api/assessments/${encodeURIComponent(assessmentId)}/competency`,
   );
 }
 

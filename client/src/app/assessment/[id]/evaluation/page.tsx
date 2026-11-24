@@ -95,6 +95,9 @@ function EvaluationContent() {
         <Link href={`/assessment/${id}/interview`} className="st-btn st-btn-outline">
           Go to AI interview
         </Link>
+        <Link href={`/assessment/${id}/competency`} className="st-btn st-btn-outline">
+          Competency profile
+        </Link>
       </div>
       {runError ? <InlineError message={runError} /> : null}
 
