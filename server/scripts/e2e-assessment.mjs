@@ -286,8 +286,23 @@ async function main() {
   // ── 10. Interview (Phase C session flow) ─────────────────────────────
   const iv = await call("POST", `/api/assessments/${asmId}/interview/generate`, studentToken, {});
   step("interview generated from evaluation", (iv.status === 200 || iv.status === 201) && iv.json?.interview?.id, `HTTP ${iv.status}`);
-  step("exactly 7 pre-generated questions, labelled mock", iv.json?.questions?.length === 7 && iv.json?.generationProvider === "mock", `questions=${iv.json?.questions?.length} provider=${iv.json?.generationProvider}`);
+  step("exactly 7 pre-generated questions, labelled mock", iv.json?.questionCount === 7 && iv.json?.generationProvider === "mock", `questionCount=${iv.json?.questionCount} provider=${iv.json?.generationProvider}`);
+  // Phase G: the generate response must never carry the answer key — no
+  // question texts, no expected points, no rubrics (regression check).
+  step("generate response leaks no question text / expected points / rubrics", !("questions" in (iv.json ?? {})) && !JSON.stringify(iv.json ?? {}).includes("expected_points") && !JSON.stringify(iv.json ?? {}).includes("scoring_rubric"), "");
   const ivId = iv.json?.interview?.id;
+  // The interview answer route carries the 10/min LLM rate limit, and this
+  // script now submits up to 9 answers in one run — retry once on 429
+  // after the 60 s window rolls over instead of failing the journey.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function answerInterview(questionId, body) {
+    let res = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, { questionId, ...body });
+    if (res.status === 429) {
+      await sleep(61_000);
+      res = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, { questionId, ...body });
+    }
+    return res;
+  }
   const sessStart = await call("POST", `/api/assessments/interviews/${ivId}/session/start`, studentToken, {});
   step("interview session starts (intro)", sessStart.status === 201 && sessStart.json?.session?.status === "intro", `HTTP ${sessStart.status}`);
   const ready = await call("POST", `/api/assessments/interviews/${ivId}/session/readiness`, studentToken, { acknowledged: true });
@@ -296,22 +311,55 @@ async function main() {
   step("session serves only the current question", sess.status === 200 && sess.json?.currentQuestion?.questionNumber === 1 && !JSON.stringify(sess.json).includes("expected_points"), `HTTP ${sess.status}`);
   const q1 = sess.json?.currentQuestion;
   if (!q1) throw new Error("no current interview question returned");
-  const ans = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, {
-    questionId: q1.id,
+  const ans = await answerInterview(q1.id, {
     answer: "The bug was that the sliding window never pruned old timestamps, so once the limit was hit the key stayed blocked forever. I fixed it by pruning entries older than now minus window_seconds before counting, and I added a separate per-user limiter allow_user so one user cannot exhaust another user's quota.",
   });
   step("interview answer evaluated (5 dimensions, mock-labelled)", ans.status === 200 && typeof ans.json?.score === "number" && ans.json?.evaluation?.provider === "mock", `score=${ans.json?.score}`);
-  const dup = await call("POST", `/api/assessments/interviews/${ivId}/session/answer`, studentToken, {
-    questionId: q1.id,
+  const dup = await answerInterview(q1.id, {
     answer: "A different answer.",
     confirmShort: true,
   });
   step("duplicate answer rejected (409, locked)", dup.status === 409, `HTTP ${dup.status}`);
+  // ── 10a. Answer the remaining questions one at a time (Phase G). ─────
+  // Q2 gets a deliberately partial answer: it covers exactly one of the
+  // three expected points for Databases & Data Modelling (trade-offs /
+  // edge cases) and admits uncertainty on the rest, so deterministic
+  // scoring lands in the Partial band (40–59) and the server must insert
+  // exactly ONE follow-up, served next. The other questions get solid
+  // project-grounded answers; the loop follows whatever the server
+  // serves (including the follow-up) and never assumes an order.
+  const PARTIAL_Q2 = "For databases and data modelling I would think about trade-offs or edge cases for Databases & Data Modelling. I am not fully sure how I would design the indexes or normalise the tables for this project, and I would need to look at the existing models again before deciding. I know the data has to stay consistent, but I cannot explain the full design confidently right now.";
+  const GOOD_ANSWER = "In the rate limiter I kept the state in a plain dictionary keyed by the client identifier, pruning entries older than the window before counting, and I added a per-user limiter so one user cannot exhaust another user's quota. I tested it with the visible tests first, then the hidden tests, and I checked the edge cases where the window boundary moves and where two users share the same key. The fix is small and easy to read, and the tests now pass.";
+  let answeredOriginal = 1; // Q1 answered above
+  let followUpSeen = false;
+  let followUpAnswered = false;
+  const outcomes = [`Q1:${ans.json?.outcome ?? "?"}(${ans.json?.score ?? "?"})`];
+  for (let guard = 0; guard < 10; guard++) {
+    const s = await call("GET", `/api/assessments/interviews/${ivId}/session`, studentToken);
+    if (s.status !== 200 || !s.json?.currentQuestion) break;
+    const cur = s.json.currentQuestion;
+    const isFollowUp = cur.category === "follow_up";
+    const text = isFollowUp ? GOOD_ANSWER : cur.questionNumber === 2 ? PARTIAL_Q2 : GOOD_ANSWER;
+    await sleep(5000); // pace the 10/min LLM rate limit across the loop
+    const a = await answerInterview(cur.id, { answer: text });
+    if (a.status !== 200) throw new Error(`answer ${isFollowUp ? "follow-up" : `Q${cur.questionNumber}`} failed HTTP ${a.status}: ${JSON.stringify(a.json)}`);
+    outcomes.push(`${isFollowUp ? "FU" : `Q${cur.questionNumber}`}:${a.json?.outcome ?? "?"}(${a.json?.score ?? "?"})`);
+    if (isFollowUp) followUpAnswered = true;
+    else answeredOriginal += 1;
+    if (a.json?.followUp) {
+      followUpSeen = true;
+      if (a.json.next?.questionId !== a.json.followUp.id) throw new Error("follow-up was generated but is not served next");
+    }
+  }
+  step("all 7 pre-generated questions answered one at a time", answeredOriginal === 7, `answered=${answeredOriginal} outcomes=${outcomes.join(" ")}`);
+  step("partial Q2 answer triggered exactly one follow-up, served next", followUpSeen === true, `followUpSeen=${followUpSeen} outcomes=${outcomes.join(" ")}`);
+  step("follow-up answered", followUpAnswered === true, `followUpAnswered=${followUpAnswered}`);
   // Report is NOT available before finish (read-only GET — C14 fix).
   const early = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
   step("report 404 before finish (GET never finalises)", early.status === 404, `HTTP ${early.status}`);
   const fin = await call("POST", `/api/assessments/interviews/${ivId}/session/finish`, studentToken, {});
   step("explicit finish saves the report", fin.status === 200 && typeof fin.json?.finalScore === "number" && fin.json?.perQuestion?.length === 7, `final=${fin.json?.finalScore}`);
+  step("finished report records exactly 1 follow-up, nested under its original question", fin.json?.followUpsUsed === 1 && fin.json?.perQuestion?.find((q) => q.followUp)?.followUp?.answer != null, `followUpsUsed=${fin.json?.followUpsUsed}`);
   const report = await call("GET", `/api/assessments/interviews/${ivId}/report`, studentToken);
   step("interview report readable after finish", report.status === 200 && typeof report.json?.finalScore === "number", `final=${report.json?.finalScore}`);
 

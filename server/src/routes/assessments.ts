@@ -31,6 +31,7 @@ import { loadFullProfile } from "../services/student";
 import { evaluateAssessment, getEvaluation } from "../services/evaluation";
 import {
   generateInterview,
+  toPublicGenerateResult,
   answerQuestion,
   getInterviewReport,
   loadInterviewForCandidate,
@@ -726,7 +727,9 @@ router.post(
       candidateId: id,
       roleId: parsed.data.roleId,
     });
-    res.status(201).json(result);
+    // Public shape only: never send the full question specs (expected
+    // points / rubrics) to the candidate — see toPublicGenerateResult.
+    res.status(201).json(toPublicGenerateResult(result));
   }),
 );
 

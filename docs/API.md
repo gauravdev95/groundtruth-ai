@@ -1,14 +1,17 @@
 # GroundTruth AI — API reference
 
-**Date:** 23 November 2026 (ultimate mission, Phase 19).
+**Date:** 24 November 2026 (competency directive, Phase G).
 **Base:** `http://127.0.0.1:4000` locally;
 `https://groundtruth-ai-server.onrender.com` in production.
 **Auth:** `Authorization: Bearer <JWT>` (HS256, 1d expiry). Roles stored
 as `candidate` / `recruiter` (register accepts `student` / `recruiter`).
 **Errors:** `{ "error": "<message>" }` — no stack traces, no internals.
 **Validation:** Zod bodies; malformed UUIDs → 400/404 (never 500);
-malformed JSON → 400. **77 route handlers across 12 routers.**
-Verified end-to-end 23 Nov 2026: API flow 69/69, integrated E2E 28/28.
+malformed JSON → 400. **85 route-handler definitions across 12 routers**
+(94 live routes: the student CRUD factory registers 4 resources ×
+POST/PUT/DELETE at runtime — see Student section).
+Verified end-to-end 24 Nov 2026: API flow 69/69, integrated E2E 28/28,
+E2E assessment 87/87.
 
 ## Health
 
@@ -65,6 +68,7 @@ Verified end-to-end 23 Nov 2026: API flow 69/69, integrated E2E 28/28.
 | GET | `/dashboard` | Candidate | Real counts (profile %, applications, matches, open roles). |
 | POST | `/resume` | Candidate | Resume metadata. |
 | GET | `/resume/:id/file` | Candidate | Resume file. |
+| POST/PUT/DELETE | `/projects`, `/coding-profiles`, `/certificates`, `/experience` | Candidate | Own-row CRUD (one project max — 2nd POST 409; other student's row 404). Registered by one factory per resource (4 × POST/PUT/DELETE at runtime). |
 
 ## Recruiter — `/api/recruiter`
 
@@ -84,7 +88,7 @@ Verified end-to-end 23 Nov 2026: API flow 69/69, integrated E2E 28/28.
 
 ## Assessments — `/api/assessments`
 
-36 handlers: profile analyze/strength/recommendations/verified,
+42 handlers: profile analyze/strength/recommendations/verified,
 demo project, project select/analyze (+ GitHub URL), assessment CRUD,
 challenge generate, consent, start, files, events, monitoring,
 execution session/status/run/test (local `unshare` sandbox — Judge0 is
@@ -97,7 +101,14 @@ explicit 24 Nov 2026 directive for a real interview; the feature is
 approved under that directive only, local-only, no push/deploy):
 `POST /:id/interview/generate` pre-generates exactly 7 frozen questions
 (competency spec persisted; optional `{roleId}`, mock-labelled when no
-live AI) → `POST /interviews/:id/session/start` (intro) →
+live AI). **Phase G (24 Nov 2026):** the generate response returns
+`{interview, questionCount: 7, roleId, frameworkVersion,
+generationProvider, generationMethod}` ONLY — it used to return the full
+question rows, including `expected_points` and `scoring_rubric`, i.e.
+the answer key, to the candidate before the session started. That leak
+is fixed (`toPublicGenerateResult` in `services/interview.ts`, covered
+by a regression test); question texts are served one at a time, stripped,
+via `GET /interviews/:id/session` only. → `POST /interviews/:id/session/start` (intro) →
 `POST /interviews/:id/session/readiness` `{acknowledged: true}` →
 `GET /interviews/:id/session` (begins the clock, serves ONLY the
 current question) → `POST /interviews/:id/session/answer`

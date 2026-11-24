@@ -13,6 +13,7 @@ import { pool } from "../src/config/db";
 import { ApiError } from "../src/middleware/errorHandler";
 import {
   generateInterview,
+  toPublicGenerateResult,
   answerQuestion,
   getInterviewReport,
   loadInterviewForCandidate,
@@ -220,6 +221,30 @@ test("phase C: exactly 7 questions pre-generated and persisted with competency s
   });
   assert.equal(again.interview.id, gen.interview.id);
   assert.equal(again.questions.length, 7);
+});
+
+test("phase G: public generate result never leaks the answer key (expected points / rubrics / question text)", async (t) => {
+  if (await skipIfNoDb(t)) return;
+  const seed = await seedCandidate("gen-public");
+  t.after(() => cleanupSeed(seed));
+  const gen = await generateInterview({
+    assessmentId: seed.assessmentId,
+    candidateId: seed.candidateId,
+  });
+  const pub = toPublicGenerateResult(gen);
+  assert.equal(pub.questionCount, 7, "count only, no question rows");
+  assert.equal(pub.roleId, "backend-developer");
+  assert.equal(pub.generationProvider, "mock");
+  // Nothing a candidate could use to see future questions or the marking
+  // scheme may survive serialisation.
+  const serialised = JSON.stringify(pub);
+  assert.ok(!("questions" in pub), "no questions array in the public shape");
+  for (const leak of ["expected_points", "scoring_rubric", "expectedPoints", "scoringRubric"]) {
+    assert.equal(serialised.includes(leak), false, `public shape must not contain ${leak}`);
+  }
+  for (const q of gen.questions) {
+    assert.equal(serialised.includes(q.question), false, "no question text in the public shape");
+  }
 });
 
 test("phase C: ownership — another candidate cannot generate for this assessment", async (t) => {

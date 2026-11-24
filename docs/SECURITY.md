@@ -1,10 +1,40 @@
 # GroundTruth AI — security audit
 
-**Date:** 23 November 2026 (ultimate mission, Phase 19; re-audit Phase 11).
+**Date:** 24 November 2026 (competency directive, Phase G; re-audit
+Phase 11).
 **Result: 24/24 checks PASS** (script
-`~/workspace/groundtruth-all-steps/ult-security.py`, live local server).
-Prior audit: 20/20 (Phases 7–11). Every finding below is classified
-PASS / FAIL / BLOCKED / NOT TESTED; nothing is claimed without evidence.
+`~/workspace/groundtruth-all-steps/ult-security.py`, live local server,
+re-run 24 Nov 2026) **+ 21/21 Phase G interview checks PASS** (script
+`~/workspace/groundtruth-all-steps/phaseg-security.mjs`, live local
+server, 24 Nov 2026). Prior audit: 20/20 (Phases 7–11). Every finding
+below is classified PASS / FAIL / BLOCKED / NOT TESTED; nothing is
+claimed without evidence.
+
+## Verified PASS — interview surface (live, 24 Nov 2026, Phase G)
+
+- **Expired question → 410:** an answer submitted after the server
+  per-question deadline is refused 410 ("Time for this question has
+  expired"); the session then advances and serves the next question.
+  Verified live with a deadline moved into the past.
+- **Answer locking → 409:** a second submit for the same question is
+  rejected 409 (also covered by the E2E journey).
+- **Candidate ownership:** another candidate reading the session gets
+  404 ("Interview not found" — existence is not leaked); anonymous
+  read 401; nonexistent interview id 404.
+- **Recruiter barred from candidate endpoints:** recruiter
+  `POST …/session/start` and `POST …/session/answer` both 403
+  (candidate role required); recruiter reads of the interview report /
+  competency profile without an application are 403 (E2E).
+- **Malformed UUIDs:** `not-a-uuid` as interview id → 400 on the
+  session GET and the answer POST (never 500).
+- **LLM rate limit on the answer route:** 12 rapid answers → 404s for
+  the bogus question ids, then 429s (10/min window) — and zero 500s.
+- **Answer-key leak — FIXED (Phase G defect 4, below):** the
+  interview-generate endpoint returned full question specs
+  (`expected_points`, `scoring_rubric`, question text) to the candidate.
+  It now returns only `{interview, questionCount: 7, …}`; the E2E
+  asserts no `expected_points` / `scoring_rubric` / question text in
+  the response, and a unit test covers `toPublicGenerateResult`.
 
 ## Verified PASS (live, 23 Nov 2026)
 
@@ -55,6 +85,19 @@ PASS / FAIL / BLOCKED / NOT TESTED; nothing is claimed without evidence.
 3. **Candidate-create race → 500** (`getOrCreateCandidateForUser`
    check-then-insert, `23505 candidates_email_key`). Fixed with
    `INSERT ... ON CONFLICT DO NOTHING` + re-SELECT; race test added.
+4. **Interview-generate leaked the answer key (Phase G, 24 Nov 2026).**
+   `POST /:id/interview/generate` returned the full
+   `InterviewQuestionRow` array — all 7 question texts plus
+   `expected_points` and `scoring_rubric` — to the candidate before the
+   session started, defeating the one-question-at-a-time design. Fixed:
+   the route now returns only `{interview, questionCount, roleId,
+   frameworkVersion, generationProvider, generationMethod}` via
+   `toPublicGenerateResult` (`server/src/services/interview.ts`); the
+   client type and the E2E were updated to the new shape, and a unit
+   test (`tests/interview-session.test.ts`) asserts the public shape
+   contains no question text, `expected_points`, `scoring_rubric` or
+   `context`. Verified live: E2E step "generate response leaks no
+   question text / expected points / rubrics" PASS.
 
 ## Still open (user decisions / NOT TESTED)
 
@@ -67,5 +110,8 @@ PASS / FAIL / BLOCKED / NOT TESTED; nothing is claimed without evidence.
   Render Free blocks outbound SMTP 25/465/587).
 - **Monitoring events** store command + 500-char output excerpt (could
   hold a secret if a candidate pastes one into code — noted, not fixed).
-- **Terminal monitoring / interview code** is DISPUTED (17 Nov 2026
-  exclusion) — held, not approved, not presented as a feature.
+- **Terminal monitoring / interview code:** the 17 Nov 2026 exclusion
+  of the AI Interview + report feature was **explicitly revoked by
+  Gaurav's 24 Nov 2026 directive for a real interview** — the interview
+  is approved under that directive only (local-only, no push/deploy).
+  Git/GitHub-connect remains excluded by the 17 Nov decision.

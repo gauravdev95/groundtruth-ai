@@ -455,3 +455,79 @@ local commits preserved; remote `main` untouched.
   wired to `/api/contact`, DPDP grievance-officer email unpublished,
   GitHub-based assessment returns 409 (no GitHub OAuth), Monaco loads
   from a CDN, no account-deletion endpoint.
+
+---
+
+## Phase G update — 24 November 2026 (competency directive, final phase)
+
+- **The 17 Nov 2026 AI Interview exclusion was explicitly revoked.**
+  Gaurav's 24 Nov 2026 directive orders a real interview (pre-generated
+  questions, follow-ups, live monitoring, post-interview analysis).
+  The interview is therefore approved under that directive only;
+  git/GitHub-connect remains excluded by the 17 Nov decision. All docs
+  that said the interview was DISPUTED have been corrected (README,
+  `docs/SECURITY.md`, `docs/RUNBOOK.md`).
+- **Full testing re-run (all local, actual results):** server suite
+  **162 pass / 0 fail / 1 skipped** (baseline 111; +51 from Phases B–G;
+  the 1 skip is the live-GitHub test needing `GITHUB_LIVE=1`); server
+  + client typechecks PASS; client production build PASS (twice);
+  ai-service pytest **10/10**; E2E assessment **87/87** (was 82 — the
+  interview section now answers all 7 questions one at a time and
+  exercises the follow-up path end to end); API flow **69/69**;
+  integrated E2E **28/28**; security **24/24** (re-run) + Phase G
+  interview security **21/21**; browser: candidate interview **59/59**,
+  competency page **16/16**, recruiter **19/19**, recruiter 320px
+  **4/4** (all 0-overflow, no console errors).
+- **One REAL defect found and fixed in Phase G (answer-key leak).**
+  `POST /:id/interview/generate` returned the full question rows —
+  all 7 question texts plus `expected_points` and `scoring_rubric` —
+  to the candidate before the session started. Fixed: the route now
+  returns only `{interview, questionCount: 7, roleId,
+  frameworkVersion, generationProvider, generationMethod}` via
+  `toPublicGenerateResult`; the client type and E2E were updated to
+  the new shape; a unit test asserts the public shape contains no
+  question text, `expected_points`, `scoring_rubric` or `context`.
+- **Fresh-DB migration re-verified:** 000–012 on a scratch DB —
+  **53 tables / 156 indexes**, 1 framework, 35 competencies, 35 role
+  mappings; idempotent re-run (unchanged). Legacy 67/230 verified
+  23 Nov 2026 (not re-run this phase; migrations 010–012 do not touch
+  the legacy preflight path).
+- **Security spot-checks (Phase G, live):** expired question → 410
+  with session advance; duplicate submit → 409; other-candidate read
+  → 404 (no existence leak); recruiter start/answer → 403; anon →
+  401; malformed UUID → 400 (never 500); LLM rate limit fires 429s on
+  the answer route with 0 × 500. Full detail: `docs/SECURITY.md`,
+  `docs/TESTING.md`.
+- **Documentation (this phase):** README, FINAL_AUDIT (this section),
+  `docs/API.md` (85 handler definitions / 94 live routes; assessments
+  42; student CRUD rows; generate public-shape note), `docs/DATABASE.md`
+  (53/156; migrations 010–012 tables), `docs/SECURITY.md` (Phase G
+  checks + defect 4 + exclusion correction), `docs/TESTING.md`
+  (full Phase G results), `docs/ENVIRONMENT.md` (interview tunables),
+  `docs/RUNBOOK.md` (migration 000–012, exclusion correction); new
+  `docs/COMPETENCY_FRAMEWORK.md`, `docs/SCORING_METHODOLOGY.md`,
+  `docs/AI_INTERVIEW.md`, `docs/RESEARCH_REFERENCES.md` (design
+  guidance only; bands/weights labelled initial configurable
+  hypotheses; no scientific-validation claims; future validation plan).
+- **E2E worked example (24 Nov 2026):** coding evaluation 76.7
+  (functional 100); interview 36.34 (Q1 Missed 33.85, Q2 Partial 48.65
+  → follow-up Missed 36.75, Q4–Q8 Missed 36.75); competency overall
+  **69.38 / L3**, status **Insufficient Evidence** (no verified
+  evidence rows); recruiter chip renders "L3 Job Ready · Insufficient
+  Evidence". Scoring ran on the deterministic mock provider and is
+  labelled as such.
+- **Still open / NOT TESTED (unchanged):** production blockers (Redis
+  unreachable, `/api/jobs` 500, client `NEXT_PUBLIC_API_URL` missing,
+  ai-service not deployed); free Postgres expires 15 Dec 2026
+  (decision due 30 Nov, backup by 8 Dec, cutover by 12 Dec); no live
+  AI calls (no keys); email delivery NOT tested (no SMTP credentials;
+  Render Free blocks outbound SMTP); Docker image builds NOT TESTED;
+  Judge0 NOT configured; WebSocket guard under load NOT TESTED; load
+  beyond 20 concurrent requests NOT TESTED; no production smoke tests.
+  Open product decisions from Phase C (timer values 300s/2400s,
+  Explain Again budget 1/question + 2/session, no resume after expiry)
+  still await Gaurav's confirmation if different values are wanted.
+- **No push, no deploy, no production change in this phase** (or in
+  the whole directive). Branch `ultimate-completion-2026-11-23`,
+  HEAD after Phase G commit (see progress log). Final report:
+  `~/workspace/goals/ground-truth-ai-recruiter-website/files/GroundTruth_Competency_Interview_Report_2026-11-24.md`.

@@ -7,20 +7,30 @@ by real evidence — GitHub activity, coding-platform performance, certificates,
 and code-grounded interviews — and candidates are matched to jobs two-way on
 dense vector embeddings.
 
-> **Status, 23 November 2026 — LOCAL COMPLETE, PRODUCTION PENDING
-> (ultimate completion mission, Phases 0–19).**
+> **Status, 24 November 2026 — LOCAL COMPLETE, PRODUCTION PENDING
+> (ultimate completion mission, Phases 0–19, + competency-interview
+> directive Phases A–G).**
 > The full product is implemented and verified locally: real JWT auth, student
 > + recruiter flows, jobs/applications/pipeline, messaging, notifications,
 > assessments with a sandboxed code-execution Lab, AI matching (FastAPI
-> ai-service), mobile-responsive landing, and a security audit with fixes.
-> Local test evidence (all re-run 23 Nov 2026): server suite 111 pass /
-> 0 fail / 1 skipped, ai-service pytest 10 pass, E2E journey 62 pass /
-> 0 fail, API flow 69/69, security checks 24/24, integrated E2E 28/28,
-> responsive 111/116 (5 mobile landing checks re-verified PASS after a
-> harness timing fix), backup/restore rehearsed twice with exact-match
-> counts. Fixes landed in this mission: BullMQ duplicate-job prevention,
-> a concurrent profile-save race (500), malformed-JSON 500s, and an SMTP
-> email integration (code only — delivery NOT tested).
+> ai-service), mobile-responsive landing, and a security audit with fixes —
+> plus, since 24 Nov 2026, a role-based competency framework (7 roles × 5
+> competencies, L1–L4 bands), a real AI technical interview (pre-generated
+> 7 questions, session flow, server timers, answer locking, max 1
+> follow-up, 5-dimension scoring, immutable report), final competency
+> profiles blending coding 50 / interview 30 / evidence 20, and recruiter
+> competency + interview-breakdown views.
+> Local test evidence (all re-run 24 Nov 2026, Phase G): server suite 162 pass /
+> 0 fail / 1 skipped, ai-service pytest 10 pass, E2E journey 87 pass /
+> 0 fail, API flow 69/69, security checks 24/24 + Phase G interview
+> security 21/21, integrated E2E 28/28, browser: candidate interview
+> 59/59 + competency page 16/16 + recruiter 19/19, responsive 320px
+> 4/4 + interview/competency pages 0-overflow at 320px,
+> backup/restore rehearsed twice with exact-match counts. Phase G also
+> fixed a real defect: the interview-generate endpoint returned the full
+> question specs (expected points + rubrics) to the candidate — now it
+> returns only a question count; questions are served one at a time,
+> stripped, via the session endpoint.
 > **Nothing here is deployed yet.** The production deployment is a separate,
 > gated step — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the
 > checklist and the four open production blockers (Redis, `/api/jobs` 500,
@@ -28,14 +38,17 @@ dense vector embeddings.
 > the code works locally only; it does not prove the production
 > configuration. Honest scope notes: AI matching locally uses a
 > local-hash DEV-ONLY embedding model (no real OpenAI calls without
-> `OPENAI_API_KEY`); code execution is verified only via the local
+> `OPENAI_API_KEY`); interview scoring locally runs on the deterministic
+> mock provider, labelled as such (no live AI calls without `AI_API_KEY`
+> / `AI_MODEL`); code execution is verified only via the local
 > `unshare` sandbox (Judge0 is not configured anywhere); Docker image
 > builds are NOT TESTED (no Docker in this environment); email delivery
 > is BLOCKED pending credentials + a delivery test (and Render Free
 > blocks outbound SMTP).
 >
 > Earlier phase docs: [`docs/PHASE_ZERO.md`](docs/PHASE_ZERO.md) (scaffolding),
-> [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md) (18 Nov audit + 23 Nov updates),
+> [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md) (18 Nov audit + 23 Nov updates
+> + 24 Nov Phase G update),
 > [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md),
 > [`docs/POSTGRES_MIGRATION_PLAN.md`](docs/POSTGRES_MIGRATION_PLAN.md)
 > (**Postgres free tier expires 15 Dec 2026 — critical**),
@@ -43,6 +56,13 @@ dense vector embeddings.
 > [`docs/API.md`](docs/API.md), [`docs/DATABASE.md`](docs/DATABASE.md),
 > [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/TESTING.md`](docs/TESTING.md),
 > [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+> Competency + interview design docs (Phases A–G):
+> [`docs/IMPLEMENTATION_MAP_COMPETENCY.md`](docs/IMPLEMENTATION_MAP_COMPETENCY.md)
+> (Phase A audit), [`docs/COMPETENCY_SPEC.md`](docs/COMPETENCY_SPEC.md)
+> (framework + scoring spec), [`docs/COMPETENCY_FRAMEWORK.md`](docs/COMPETENCY_FRAMEWORK.md),
+> [`docs/SCORING_METHODOLOGY.md`](docs/SCORING_METHODOLOGY.md),
+> [`docs/AI_INTERVIEW.md`](docs/AI_INTERVIEW.md),
+> [`docs/RESEARCH_REFERENCES.md`](docs/RESEARCH_REFERENCES.md).
 
 ## Architecture
 
@@ -128,7 +148,7 @@ which is **not** suitable for production matching. `JWT_SECRET` is
 The production deployment checklist, including every variable that must be
 set on Render, lives in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-## What is done (locally verified, 23 Nov 2026)
+## What is done (locally verified, 24 Nov 2026)
 
 - ✅ Real JWT auth (bcrypt 12 rounds, reset tokens hashed + single-use +
   30-min expiry), role-based access (candidate / recruiter / admin),
@@ -139,18 +159,39 @@ set on Render, lives in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 - ✅ Assessment system: profile strength, repo analysis, code challenge
   with sandboxed execution (unshare namespaces, allowlisted commands,
   fail-closed), hidden tests, evaluation, interview, verified profile.
+- ✅ Competency framework (Phase B, v1.0.0): 7 roles × 5 distinct
+  competencies (35 total), weights summing to 100 per role, L1–L4
+  proficiency bands, deterministic scoring (see
+  `docs/COMPETENCY_FRAMEWORK.md` and `docs/SCORING_METHODOLOGY.md`).
+- ✅ Real AI technical interview (Phases C–D): exactly 7 pre-generated
+  frozen questions, session lifecycle (intro → readiness gate → one
+  question at a time), server timers (300s/question, 2400s/session),
+  answer locking (duplicate 409), max 1 follow-up (Partial answers
+  only), Explain Again (1/question, 2/session), 5-dimension scoring,
+  immutable report (see `docs/AI_INTERVIEW.md`).
+- ✅ Final competency profiles (Phase E): coding 50 / interview 30 /
+  evidence 20 blend, safeguards (practical minimum 40, Incomplete /
+  Insufficient Evidence / Not Assessed — never silent zeros), immutable
+  stored rows, idempotent recompute.
+- ✅ Recruiter competency + interview views (Phase F): competency chips
+  (L1–L4 only) on applications list / pipeline / dashboard, assessment
+  history + competency profile on application detail, interview
+  breakdown + coding evaluation breakdown on the evidence page.
 - ✅ AI matching: FastAPI ai-service (`/embed`, `/match`, `/parse-resume`,
   `/analyze-repo`) wired to Express with timeout + retry; pgvector 1536-dim
   embeddings; mock LLM provider when no key is set (honestly labelled).
 - ✅ Demo accounts: idempotent seed script (`npm run seed:demo`,
   passwords from env only) — **not** run against production.
 - ✅ Mobile responsive: landing + all app pages, 0 horizontal overflow at
-  320/360/375/390/414/768/1280 (verified in headless Chrome).
-- ✅ Security audit (23 Nov): fixed public candidate PII endpoints, public
+  320/360/375/390/414/768/1280 (verified in headless Chrome); interview,
+  competency and recruiter pages re-verified 0-overflow at 320px on
+  24 Nov 2026.
+- ✅ Security audit (23 Nov, re-run 24 Nov): fixed public candidate PII endpoints, public
   upload endpoint, missing auth rate limits, wide-open CORS, unbounded
-  WS commands. See `docs/FINAL_AUDIT.md` for the per-item findings.
-- ✅ Migrations `000`–`009` verified on fresh AND legacy-schema databases,
-  idempotent re-runs. See `docs/MIGRATION_GUIDE.md`.
+  WS commands — plus the Phase G fix (interview-generate no longer leaks
+  expected points/rubrics). See `docs/FINAL_AUDIT.md` for the per-item findings.
+- ✅ Migrations `000`–`012` verified on a fresh database (53 tables /
+  156 indexes), idempotent re-runs. See `docs/MIGRATION_GUIDE.md`.
 - ✅ CI (typecheck, pytest, compose + SQL validation).
 
 ## What is NOT done yet (needs Gaurav's decision / action)
@@ -170,10 +211,11 @@ set on Render, lives in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
   server, no `OPENAI_API_KEY` on ai-service, no `GITHUB_API_TOKEN`;
   the app runs on the labelled mock provider / local-hash embeddings
   until he pastes them in the Render dashboard.
-- **AI Interview + report and git/GitHub-connect are excluded** by his
-  17 Nov 2026 decision; the 18 Nov assessment-interview code is held as
-  disputed, not approved. The Anima-design homepage is not published
-  (awaits his verdict).
+- **AI Interview + report is APPROVED under the 24 Nov 2026 directive**
+  (the 17 Nov 2026 exclusion was explicitly revoked for a real interview
+  — see `docs/API.md` and `docs/AI_INTERVIEW.md`). Git/GitHub-connect
+  remains excluded by the 17 Nov decision. The Anima-design homepage is
+  not published (awaits his verdict).
 - Open security notes (user decisions): JWT lives in localStorage
   (XSS-sensitive by design), logout is stateless (no token denylist),
   WS terminal monitoring stores a 500-char command-output excerpt.

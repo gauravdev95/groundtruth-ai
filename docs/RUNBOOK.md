@@ -1,6 +1,6 @@
 # GroundTruth AI — production runbook
 
-**Date:** 23 November 2026 (ultimate mission, Phase 19).
+**Date:** 24 November 2026 (competency directive, Phase G).
 **Status:** LOCAL COMPLETE — PRODUCTION PENDING. Nothing below has been
 executed against production. Deployment happens only after Gaurav's
 explicit approval — see `docs/DEPLOYMENT.md` for the checklist.
@@ -41,8 +41,8 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
 1. **Redis connectivity — BLOCKED.** No Redis service on Render.
    Create one and set `REDIS_URL` on the server.
 2. **Production DB migration — BLOCKED.** Live DB holds the old
-   Alembic schema; migration 001 never applied. Run preflight +
-   001–009 per `docs/DEPLOYMENT.md` §3 step 4 (never hand-edit).
+   Alembic schema; migrations 000–012 never applied. Run preflight +
+   000–012 per `docs/DEPLOYMENT.md` §3 step 4 (never hand-edit).
 3. **Client API env var — PENDING.** Set `NEXT_PUBLIC_API_URL` on the
    client and redeploy (baked in at build time).
 4. **Production AI service — PENDING.** ai-service is not on Render
@@ -103,6 +103,8 @@ curl -s -o /dev/null -w "%{http_code}\n" $BASE/api/auth/me  # expect 401 without
   assessment returns 409 (no GitHub OAuth); Monaco loads from a CDN;
   no account-deletion endpoint; no error-monitoring service;
   WebSocket guard under load NOT TESTED.
-- The AI Interview + report feature is DISPUTED (excluded 17 Nov 2026)
-  — held, not approved. The Anima-design homepage is unpublished,
+- The AI Interview + report feature is **APPROVED under the 24 Nov
+  2026 directive** (the 17 Nov 2026 exclusion was explicitly revoked
+  for a real interview). Git/GitHub-connect remains excluded by the
+  17 Nov decision. The Anima-design homepage is unpublished,
   awaiting Gaurav's verdict.

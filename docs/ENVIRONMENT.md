@@ -21,7 +21,12 @@ values. Local defaults are in `server/src/config/env.ts`.
 | `AI_MODEL` | With the key | e.g. `gpt-4o-mini`. No model name is hardcoded. |
 | `AI_MOCK` | No | `true` forces the deterministic mock provider (local dev). Omit/false in production. |
 | `AI_SERVICE_TIMEOUT_MS` | No (30000) | Server → ai-service call timeout. |
-| `AI_TIMEOUT_MS` / `AI_TEMPERATURE` / `AI_MAX_TOKENS` / `AI_RATE_LIMIT_PER_MIN` | No (30000 / 0.2 / 2000 / 30) | LLM tunables. |
+| `AI_TIMEOUT_MS` / `AI_TEMPERATURE` / `AI_MAX_TOKENS` / `AI_RATE_LIMIT_PER_MIN` | No (30000 / 0.2 / 2000 / 30) | LLM tunables. `AI_RATE_LIMIT_PER_MIN` (10 on the interview-answer route) is the per-IP+user answer limit the E2E paces around. |
+| `INTERVIEW_PER_QUESTION_SECONDS` | No (300) | Server-enforced per-question timer. |
+| `INTERVIEW_SESSION_TOTAL_SECONDS` | No (2400) | Server-enforced whole-session timer. |
+| `INTERVIEW_SHORT_ANSWER_WORDS` | No (20) | Answers shorter than this show a client-side warning (answer still accepted on confirm). |
+| `INTERVIEW_EXPLAIN_AGAIN_PER_QUESTION` / `INTERVIEW_EXPLAIN_AGAIN_PER_SESSION` | No (1 / 2) | Explain Again budget — max 1 per question, 2 per session. |
+| `INTERVIEW_FOLLOWUP_MAX` | No (1) | At most one follow-up per interview; Partial (40–59) answers only. |
 | `GITHUB_API_TOKEN` | No | Optional PAT; raises public-repo rate limit 60 → 5,000 req/hr. Private repos still refused. |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | For uploads | Without them uploads return 503. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | For email | Nodemailer (Phase 14). Without them no email is sent. **Render Free blocks outbound SMTP on 25/465/587** — delivery needs a paid plan or an HTTP email API. |

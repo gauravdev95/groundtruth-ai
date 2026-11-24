@@ -432,11 +432,7 @@ export async function pregenerateInterviewQuestions(opts: {
   };
 }
 
-export async function generateInterview(opts: {
-  assessmentId: string;
-  candidateId: string;
-  roleId?: string;
-}): Promise<{
+export type GenerateInterviewResult = {
   interview: InterviewRow;
   questions: InterviewQuestionRow[];
   roleId: string;
@@ -444,7 +440,42 @@ export async function generateInterview(opts: {
   /** "live" only when LLM output was actually used; otherwise "mock". */
   generationProvider: "live" | "mock";
   generationMethod: "llm" | "deterministic";
-}> {
+};
+
+/**
+ * Public shape of a generate response (Phase G fix). The service result
+ * carries the full question specs (expected_points, scoring_rubric,
+ * context) because the server needs them — but those are the answer key:
+ * they must NEVER leave the server. The generate endpoint used to return
+ * `result` verbatim, so any candidate could fetch all 7 questions AND
+ * their expected points/rubrics before the session started, defeating the
+ * one-question-at-a-time design ("you never see future questions").
+ * The public shape returns only the count; questions are served one at a
+ * time, stripped, via GET /session (toPublicQuestion).
+ */
+export function toPublicGenerateResult(result: GenerateInterviewResult): {
+  interview: InterviewRow;
+  questionCount: number;
+  roleId: string;
+  frameworkVersion: string;
+  generationProvider: "live" | "mock";
+  generationMethod: "llm" | "deterministic";
+} {
+  return {
+    interview: result.interview,
+    questionCount: result.questions.length,
+    roleId: result.roleId,
+    frameworkVersion: result.frameworkVersion,
+    generationProvider: result.generationProvider,
+    generationMethod: result.generationMethod,
+  };
+}
+
+export async function generateInterview(opts: {
+  assessmentId: string;
+  candidateId: string;
+  roleId?: string;
+}): Promise<GenerateInterviewResult> {
   const assessment = await loadAssessmentById(opts.assessmentId);
   if (assessment.candidate_id !== opts.candidateId) {
     throw new ApiError(403, "This assessment belongs to another candidate");

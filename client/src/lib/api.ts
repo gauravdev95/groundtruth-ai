@@ -917,7 +917,10 @@ export interface SessionInterviewReport {
  *  existing interview when one already exists for this assessment). */
 export function generateInterview(id: string): Promise<{
   interview: InterviewRow;
-  questions: InterviewQuestion[];
+  /** Number of pre-generated questions (7). The question texts, expected
+   *  points and rubrics are NEVER sent here — questions are served one at
+   *  a time via the session endpoint (Phase G fix). */
+  questionCount: number;
   roleId: string;
   frameworkVersion: string;
   generationProvider: "live" | "mock";
