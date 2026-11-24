@@ -44,11 +44,20 @@ export interface Application {
   match_score: string | null;
   match_model: string | null;
   /** Latest computed competency profile for this candidate (Phase F):
-   *  overall score (0–100), category id (L1–L4) and profile status —
-   *  all null when no profile has been computed yet ("Not assessed"). */
+   *  overall score (0–100), VERIFIED category id (L1–L4, null unless
+   *  verified — the server derives it in SQL, Complete + complete
+   *  interview coverage only) and profile status — all null when no
+   *  profile has been computed yet ("Not assessed").
+   *  `competency_provisional_category` is the provisional band (the
+   *  stored band for legacy rows); `competency_provisional_note` is
+   *  the stored interview-coverage note, present whenever the
+   *  provisional score is shown for a partial interview. */
   competency_overall_score: number | null;
   competency_category: string | null;
   competency_status: string | null;
+  competency_provisional_category: string | null;
+  competency_classification_rule_version: string | null;
+  competency_provisional_note: string | null;
   competency_assessment_id: string | null;
   competency_computed_at: string | null;
 }
@@ -910,6 +919,19 @@ export interface SessionInterviewReport {
   timing: { totalSeconds: number | null; perQuestionSeconds: (number | null)[] };
   followUpsUsed: number;
   pendingEvaluations: number;
+  /** Phase 2 G1.4 — interview completeness (contract with the backend
+   *  SessionReport worker): true only when every required question was
+   *  scored. Optional until the backend lands the fields — the report
+   *  UIs derive the same values from `perQuestion` /
+   *  `pendingEvaluations` when they are absent, so an older response
+   *  still renders the correct provisional/final marker. */
+  interviewComplete?: boolean;
+  /** Coverage note for a provisional (incomplete) interview, e.g.
+   *  "provisional — 6 of 7 questions scored". Null when complete. */
+  provisionalNote?: string | null;
+  /** Questions scored / questions required (7 for a Phase C interview). */
+  questionsScored?: number;
+  questionsRequired?: number;
   generatedAt: string;
 }
 

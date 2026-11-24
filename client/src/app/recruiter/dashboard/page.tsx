@@ -319,6 +319,8 @@ function DashboardContent() {
                       overallScore={a.competency_overall_score ?? null}
                       category={a.competency_category ?? null}
                       status={a.competency_status ?? null}
+                      provisionalNote={a.competency_provisional_note ?? null}
+                      provisionalCategory={a.competency_provisional_category ?? null}
                     />
                   </td>
                   <td>

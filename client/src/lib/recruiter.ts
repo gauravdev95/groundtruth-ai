@@ -88,11 +88,19 @@ export interface RecruiterApplication {
    * matching engine has not scored this pair (never invented). */
   match_score: string | null;
   /** Latest computed competency profile for this candidate (Phase F):
-   *  overall score, category id (L1–L4) and profile status — all null
-   *  when no profile has been computed yet ("Not assessed"). */
+   *  overall score, VERIFIED category id (L1–L4, null unless verified
+   *  — same SQL derivation as the applications list: Complete +
+   *  complete interview coverage only) and profile status — all null
+   *  when no profile has been computed yet ("Not assessed").
+   *  `competency_provisional_category` is the provisional band;
+   *  `competency_provisional_note` is the stored interview-coverage
+   *  note for a partial interview. */
   competency_overall_score: number | null;
   competency_category: string | null;
   competency_status: string | null;
+  competency_provisional_category: string | null;
+  competency_classification_rule_version: string | null;
+  competency_provisional_note: string | null;
 }
 
 export interface RecruiterDashboardData {

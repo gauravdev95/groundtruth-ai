@@ -5,18 +5,25 @@
 // competency profile at a glance.
 //
 // Provisional vs verified (classification rule
-// `provisional-vs-verified-v1`): the `category` prop is the VERIFIED
-// category only — the server returns null for it unless every mandatory
-// condition held (all sources complete, minimum evidence per
-// competency, practical coding minimum met, interview fully evaluated).
-// So:
-//   - category present  -> a verified result: "64 · L3 Job Ready"
-//     (green), titled "Verified Competency Category".
-//   - score present, category null -> PROVISIONAL only: "Provisional 64
-//     · Assessment Incomplete" (amber). The number may be shown, but
-//     no band is ever presented as verified.
-//   - both null -> "Not assessed" (grey) — never a category or a score
-//     that does not exist.
+// `provisional-vs-verified-v1`, backend v2 in f146b67): the `category`
+// prop is the VERIFIED category only — the server derives it in SQL and
+// returns null for it unless the profile is Complete with complete
+// interview coverage. The chip is the belt-and-braces layer (Phase 2
+// G1): it treats `category` as verified ONLY when `status ===
+// "Complete"` — the only status the server ever pairs with a verified
+// category. Any other status falls through to the provisional branch,
+// even if a category value somehow arrives. So:
+//   - category present AND status "Complete" -> a verified result:
+//     "64 · L3 Job Ready" (green), titled "Verified Competency Category".
+//   - otherwise -> PROVISIONAL only: "Provisional 64 · Assessment
+//     Incomplete" (amber), with the provisional band (when known) shown
+//     explicitly as provisional, never as verified. The number may be
+//     shown, but no band is ever presented as verified.
+//   - both null and no status -> "Not assessed" (grey) — never a
+//     category or a score that does not exist.
+//   - both null but a status exists (G3) -> "Provisional · <status>"
+//     (amber), no number: the candidate HAS a profile, it is just
+//     Incomplete / Insufficient Evidence / Practical Threshold Not Met.
 // Only the L1–L4 categories from the competency framework are ever
 // shown; no other label (e.g. "Verified Expert") is used anywhere.
 
@@ -49,12 +56,15 @@ export function CompetencyChip({
   status,
   statusLabel,
   provisionalNote,
+  provisionalCategory,
 }: {
   /** Provisional overall score (renormalised blend). May be shown when
    *  useful, but must never imply verification. */
   overallScore: number | null;
   /** VERIFIED category only (null unless verified). Never pass a
-   *  provisional band here. */
+   *  provisional band here. The chip only renders it as verified when
+   *  `status === "Complete"` (G1); otherwise it falls through to the
+   *  provisional branch. */
   category: string | null;
   /** Stored profile status. */
   status: string | null;
@@ -64,12 +74,30 @@ export function CompetencyChip({
   /** Interview coverage note for a provisional score, e.g.
    *  "provisional — 6 of 7 questions scored". */
   provisionalNote?: string | null;
+  /** PROVISIONAL band of the score (from the list/dashboard rows).
+   *  Displayable only as provisional — never as a verified result. */
+  provisionalCategory?: string | null;
 }) {
-  if (overallScore === null && category === null) {
+  const displayStatus = statusLabel ?? competencyStatusLabel(status);
+  // G3: check `status` before the both-null return — a profile with a
+  // status but no score and no category is provisional, not unassessed.
+  if (overallScore === null && category === null && !provisionalCategory) {
+    if (status) {
+      return (
+        <span
+          className="st-chip st-chip-amber"
+          title={`Provisional profile — ${displayStatus ?? status}; no verified result yet`}
+        >
+          Provisional · {displayStatus ?? status}
+        </span>
+      );
+    }
     return <span className="st-chip st-chip-grey">Not assessed</span>;
   }
-  const displayStatus = statusLabel ?? competencyStatusLabel(status);
-  if (category) {
+  // G1: verified ONLY when the stored status is Complete. Any other
+  // status falls through to the provisional branch below, even if a
+  // category value arrived with the row.
+  if (category && status === "Complete") {
     const label = competencyCategoryLabel(category);
     return (
       <span
@@ -81,19 +109,29 @@ export function CompetencyChip({
       </span>
     );
   }
-  // Provisional: a number, a status, and — when known — the coverage
-  // that makes it provisional. Never a band presented as verified.
+  // Provisional: a number, a status, the provisional band when known,
+  // and — when known — the coverage that makes it provisional. Never a
+  // band presented as verified.
+  const provisionalLabel = provisionalCategory
+    ? competencyCategoryLabel(provisionalCategory)
+    : null;
+  const provisionalBand = provisionalCategory
+    ? ` · Provisional band ${provisionalCategory}${provisionalLabel ? ` ${provisionalLabel}` : ""}`
+    : "";
   return (
     <span
       className="st-chip st-chip-amber"
       title={
         provisionalNote
-          ? `Provisional score — ${provisionalNote}${displayStatus ? ` · ${displayStatus}` : ""}`
-          : `Provisional score — not a verified result${displayStatus ? ` · ${displayStatus}` : ""}`
+          ? `Provisional score — ${provisionalNote}${displayStatus ? ` · ${displayStatus}` : ""}${provisionalBand}`
+          : `Provisional score — not a verified result${displayStatus ? ` · ${displayStatus}` : ""}${provisionalBand}`
       }
     >
       {overallScore !== null ? `Provisional ${Math.round(overallScore)}` : "Provisional"}
       {displayStatus ? ` · ${displayStatus}` : ""}
+      {provisionalCategory
+        ? ` · ${provisionalCategory}${provisionalLabel ? ` ${provisionalLabel}` : ""}`
+        : ""}
     </span>
   );
 }

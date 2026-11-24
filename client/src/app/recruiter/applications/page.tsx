@@ -82,7 +82,7 @@ function ApplicationsContent() {
             Every application <span className="blue">to your roles.</span>
           </>
         }
-        sub="Newest first. Open any row to see the applicant's full profile and move them through your pipeline. Match scores appear only when the matching engine has scored that candidate against the role — otherwise the row honestly shows none. The competency chip shows the candidate's latest computed profile (score + L1–L4 category); candidates with no computed profile show “Not assessed”."
+        sub="Newest first. Open any row to see the applicant's full profile and move them through your pipeline. Match scores appear only when the matching engine has scored that candidate against the role — otherwise the row honestly shows none. The competency chip shows the candidate's latest computed profile (score + verified L1–L4 category when verified, otherwise Provisional + status); candidates with no computed profile show “Not assessed”."
         actions={
           <Link href="/recruiter/jobs/new" className="st-btn st-btn-blue">
             Post a job
@@ -183,6 +183,8 @@ function ApplicationsContent() {
                           overallScore={a.competency_overall_score ?? null}
                           category={a.competency_category ?? null}
                           status={a.competency_status ?? null}
+                          provisionalNote={a.competency_provisional_note ?? null}
+                          provisionalCategory={a.competency_provisional_category ?? null}
                         />
                       </td>
                       <td>
