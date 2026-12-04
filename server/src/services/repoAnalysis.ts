@@ -257,7 +257,7 @@ function detectEndpoints(files: RepoFile[]): ApiEndpoint[] {
   const jsRoute = /(?:app|router|server)\.(get|post|put|patch|delete|all)\s*\(\s*['"`](\/[^'"`?]+)['"`]/g;
   // Flask / FastAPI decorators: @app.route('/path', methods=['GET'])
   const pyRoute =
-    /@(?:app|router|blueprint)\.(?:route|get|post|put|patch|delete)\s*\(\s*['"`](\/[^'"`?]+)['"`]/g;
+    /@(?:app|router|blueprint)\.(route|get|post|put|patch|delete)\s*\(\s*['"`](\/[^'"`?]+)['"`]/g;
   // FastAPI with methods kwarg: @app.route("/x", methods=["POST"])
   const pyRouteMethods =
     /@(?:app|router)\.route\s*\(\s*['"`](\/[^'"`?]+)['"`][^)]*methods\s*=\s*\[([^\]]+)\]/g;
@@ -268,8 +268,9 @@ function detectEndpoints(files: RepoFile[]): ApiEndpoint[] {
       add((m[1] as string).toUpperCase(), m[2] as string);
     }
     for (const m of f.content.matchAll(pyRoute)) {
-      // @app.route defaults to GET; @app.get is GET, etc.
-      add("GET", m[1] as string);
+      // @app.route defaults to GET; @app.get is GET, @app.post is POST, etc.
+      const verb = m[1] as string;
+      add(verb === "route" ? "GET" : verb.toUpperCase(), m[2] as string);
     }
     for (const m of f.content.matchAll(pyRouteMethods)) {
       const methods = (m[2] as string).match(/[A-Z]+/g) ?? ["GET"];

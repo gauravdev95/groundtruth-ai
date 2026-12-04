@@ -665,7 +665,9 @@ router.get(
       originalFiles: Object.keys(files.original),
       snapshotFiles: Object.keys(files.latest),
       snapshotHash: files.latestHash,
-      expectedHash: files.latestHash,
+      // Recompute the hash from the stored files: the check must compare
+      // the recorded hash against the files as stored, not against itself.
+      expectedHash: snapshotHash(files.latest),
       events,
       snapshots: [],
     });

@@ -29,6 +29,11 @@ const SAMPLE_FILES: RepoFile[] = [
       "// TODO: add auth\n",
   },
   { path: "src/db.py", content: "import psycopg2\n# FIXME: connection leak\n" },
+  {
+    path: "src/api.py",
+    content:
+      "@app.get('/items')\n@app.post('/items')\n@app.route('/legacy')\n",
+  },
   { path: "src/utils.ts", content: "export const add = (a: number, b: number) => a + b;\n" },
   { path: "tests/index.test.js", content: "test('adds', () => {});\n" },
   { path: "README.md", content: "# Demo\nA demo repo.\n" },
@@ -63,6 +68,10 @@ test("endpoint detection from route patterns", () => {
   const a = analyzeRepoTree(SAMPLE_FILES);
   assert.ok(a.endpoints.some((e) => e.method === "GET" && e.path === "/users"));
   assert.ok(a.endpoints.some((e) => e.method === "POST" && e.path === "/users"));
+  // Python decorators carry their verb: @app.post is POST, not GET.
+  assert.ok(a.endpoints.some((e) => e.method === "GET" && e.path === "/items"));
+  assert.ok(a.endpoints.some((e) => e.method === "POST" && e.path === "/items"));
+  assert.ok(a.endpoints.some((e) => e.method === "GET" && e.path === "/legacy"));
 });
 
 test("code quality signals: TODO/FIXME counts, largest files, empty files", () => {

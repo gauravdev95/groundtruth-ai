@@ -279,7 +279,12 @@ export async function resolveRoleForCandidate(
   else if (match(/back[\s-]?end/)) roleId = "backend-developer";
   const role =
     framework.roles.find((r) => r.roleId === roleId) ??
-    framework.roles.find((r) => r.roleId === "backend-developer")!;
+    framework.roles.find((r) => r.roleId === "backend-developer");
+  if (!role) {
+    throw new Error(
+      `Competency framework ${FRAMEWORK_VERSION} has no "backend-developer" default role`,
+    );
+  }
   return { role, resolvedFrom: roleId ? "profile" : "default" };
 }
 
