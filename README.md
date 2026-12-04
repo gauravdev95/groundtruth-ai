@@ -46,7 +46,7 @@ dense vector embeddings.
 > classification: a profile that is not fully verified carries a
 > provisional score/category only — never a verified category or a
 > "Job Ready" label on insufficient evidence (`classificationRuleVersion:
-> provisional-vs-verified-v1`). Re-validated 24 Nov 2026 (mock mode,
+> provisional-vs-verified-v3`). Re-validated 24 Nov 2026 (mock mode,
 > fresh scratch DB `gt_stab_val6`, migrations 000–014 → 54 tables /
 > 162 indexes): server suite **242 pass / 0 fail / 1 skipped** (the skip
 > is the live-GitHub test), ai-service pytest 10/10, mock E2E **95/95**,
