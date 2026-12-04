@@ -176,3 +176,50 @@ export function prettyKey(key: string): string {
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+/** Interview question-category labels ("A · Project understanding", …).
+ *  Shared by the candidate interview report and RecruiterInterviewReport. */
+export const CATEGORY_LABELS: Record<string, string> = {
+  project_understanding: "A · Project understanding",
+  architecture_design: "B · Architecture & design",
+  code_changes: "C · Code changes",
+  fundamentals: "D · Fundamentals",
+  debugging: "E · Debugging",
+  security_performance: "F · Security & performance",
+  testing_edge_cases: "G · Testing & edge cases",
+  follow_up: "H · Follow-up",
+};
+
+export const DIMENSION_LABELS: Record<string, string> = {
+  technicalCorrectness: "Technical correctness",
+  depthOfUnderstanding: "Depth of understanding",
+  relevance: "Relevance",
+  projectEvidence: "Project / code evidence",
+  communicationClarity: "Communication & clarity",
+};
+
+export const DIMENSION_WEIGHTS: Record<string, number> = {
+  technicalCorrectness: 30,
+  depthOfUnderstanding: 25,
+  relevance: 15,
+  projectEvidence: 15,
+  communicationClarity: 15,
+};
+
+export function categoryLabel(category: string): string {
+  return CATEGORY_LABELS[category] ?? prettyKey(category);
+}
+
+export function dimensionLabel(key: string): string {
+  return DIMENSION_LABELS[key] ?? prettyKey(key);
+}
+
+/** "45s" under a minute, "MM:SS" above it. */
+export function fmtSeconds(seconds: number | null): string {
+  if (seconds === null || seconds === undefined) return "—";
+  if (seconds < 60) return `${seconds}s`;
+  const s = Math.max(0, Math.round(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}

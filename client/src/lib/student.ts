@@ -5,6 +5,7 @@
 
 import { getToken } from "./auth";
 import { API_URL } from "./api-config";
+import { apiRequest } from "./http";
 
 export type SectionKey =
   | "basic"
@@ -55,6 +56,7 @@ export interface Project {
   technologies: string[];
   started_at: string | null;
   ended_at: string | null;
+  created_at: string;
 }
 
 export interface CodingProfile {
@@ -63,6 +65,7 @@ export interface CodingProfile {
   username: string;
   profile_url: string | null;
   verification_status: string;
+  created_at: string;
 }
 
 export interface Certificate {
@@ -72,6 +75,7 @@ export interface Certificate {
   issued_at: string | null;
   credential_url: string | null;
   cloudinary_url: string | null;
+  created_at: string;
 }
 
 export interface Experience {
@@ -83,6 +87,7 @@ export interface Experience {
   end_date: string | null;
   is_current: boolean;
   description: string;
+  created_at: string;
 }
 
 export interface Resume {
@@ -244,24 +249,7 @@ export interface ExperienceInput {
 }
 
 async function studentRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  if (!token) throw new Error("You are signed out — please sign in again.");
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      ...(init.body instanceof FormData
-        ? {}
-        : { "Content-Type": "application/json" }),
-      Authorization: `Bearer ${token}`,
-      ...(init.headers ?? {}),
-    },
-  });
-  if (res.status === 204) return undefined as T;
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
-  if (!res.ok) {
-    throw new Error(body?.error ?? `Request failed: ${res.status}`);
-  }
-  return body as T;
+  return apiRequest<T>(path, init);
 }
 
 export function fetchProfile(): Promise<FullProfile> {
@@ -475,15 +463,22 @@ export function previousStage(stage: OnboardingStage): OnboardingStage | undefin
   return i > 0 ? ONBOARDING_STAGES[i - 1] : undefined;
 }
 
+/** Stage for each onboarding section — every section key has a stage. */
+const STAGE_BY_SECTION = new Map<SectionKey, OnboardingStage>(
+  ONBOARDING_STAGES.filter(
+    (s): s is OnboardingStage & { section: SectionKey } => s.section !== null,
+  ).map((s) => [s.section, s]),
+);
+
 /** First stage whose section is not done yet (or review when all are done). */
 export function firstIncompleteStage(profile: FullProfile): OnboardingStage {
   const order: SectionKey[] = ["basic", "projects", "coding", "certificates", "experience"];
   for (const key of order) {
     if (!profile.completeness.sections[key].done) {
-      return ONBOARDING_STAGES.find((s) => s.section === key) as OnboardingStage;
+      return STAGE_BY_SECTION.get(key) ?? ONBOARDING_STAGES[1];
     }
   }
-  return ONBOARDING_STAGES[ONBOARDING_STAGES.length - 2] as OnboardingStage;
+  return ONBOARDING_STAGES[ONBOARDING_STAGES.length - 2];
 }
 
 // ── Profile Strength ("Improve your profile") ────────────────────────────
@@ -668,7 +663,7 @@ export function aiMonitoring(profile: FullProfile): AiMonitoring {
     ...profile.experience,
     ...profile.resumes,
   ]) {
-    const t = new Date((row as { created_at: string }).created_at).getTime();
+    const t = new Date(row.created_at).getTime();
     if (Number.isFinite(t)) stamps.push(t);
   }
   const lastCheckedAt = new Date(Math.max(...stamps)).toISOString();
@@ -762,6 +757,4 @@ export function platformLabel(value: string): string {
   return CODING_PLATFORM_OPTIONS.find((o) => o.value === value)?.label ?? value;
 }
 
-export function employmentTypeLabel(value: string): string {
-  return EMPLOYMENT_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? value;
-}
+export { employmentTypeLabel } from "./api";

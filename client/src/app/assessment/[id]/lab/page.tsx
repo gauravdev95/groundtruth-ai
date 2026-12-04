@@ -501,6 +501,7 @@ function LabContent() {
   const isEnded = ["submitted", "evaluating", "completed"].includes(detail.status);
   const sandboxDisabled = sandboxBackend === "disabled";
   const sortedFiles = Object.keys(files).sort();
+  const acceptanceCriteria = challenge ? apiToStrList(challenge.acceptance_criteria) : [];
   const remainingLabel =
     remaining === null
       ? null
@@ -669,11 +670,11 @@ function LabContent() {
                   Full challenge
                 </Link>
               </div>
-              {apiToStrList(challenge.acceptance_criteria).length > 0 ? (
+              {acceptanceCriteria.length > 0 ? (
                 <>
                   <h3 style={{ marginTop: 14 }}>Acceptance criteria</h3>
                   <ul className="as-list">
-                    {apiToStrList(challenge.acceptance_criteria).map((c, i) => (
+                    {acceptanceCriteria.map((c, i) => (
                       <li key={i}>{c}</li>
                     ))}
                   </ul>

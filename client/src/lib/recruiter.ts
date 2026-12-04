@@ -3,8 +3,7 @@
 // Every call sends the Phase 1 JWT (lib/auth.ts) — the server enforces the
 // recruiter role, this client only carries the token.
 
-import { getToken } from "./auth";
-import { API_URL } from "./api-config";
+import { apiRequest } from "./http";
 
 export type CompanySize = "1-10" | "11-50" | "51-200" | "201-1000" | "1000+";
 
@@ -130,22 +129,7 @@ export interface RecruiterProfileInput {
 }
 
 async function recruiterRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  if (!token) throw new Error("You are signed out — please sign in again.");
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init.headers ?? {}),
-    },
-  });
-  if (res.status === 204) return undefined as T;
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
-  if (!res.ok) {
-    throw new Error(body?.error ?? `Request failed: ${res.status}`);
-  }
-  return body as T;
+  return apiRequest<T>(path, init);
 }
 
 export function fetchRecruiterProfile(): Promise<RecruiterProfileData> {
@@ -174,13 +158,7 @@ export const EMPLOYMENT_TYPE_OPTIONS: { value: EmploymentType; label: string }[]
   { value: "internship", label: "Internship" },
 ];
 
-export function employmentTypeLabel(value: string | null): string {
-  return (
-    EMPLOYMENT_TYPE_OPTIONS.find((o) => o.value === value)?.label ??
-    value?.replace("_", " ") ??
-    "—"
-  );
-}
+export { employmentTypeLabel } from "./api";
 
 export interface PostJobInput {
   company_id: string;

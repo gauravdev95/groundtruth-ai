@@ -77,10 +77,6 @@ function Field({
   );
 }
 
-function inputClassName(): string {
-  return "st-input";
-}
-
 // ── Basic info ─────────────────────────────────────────────────────────────
 
 export function BasicInfoForm({
@@ -154,16 +150,16 @@ export function BasicInfoForm({
       ) : null}
       <div className="st-form-grid">
         <Field label="Full name">
-          <input className={inputClassName()} value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={200} />
+          <input className="st-input" value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={200} />
         </Field>
         <Field label="Headline" hint="One line recruiters see first — e.g. Full-Stack Developer.">
-          <input className={inputClassName()} value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="Full-Stack Developer" maxLength={200} />
+          <input className="st-input" value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="Full-Stack Developer" maxLength={200} />
         </Field>
         <Field label="Location">
-          <input className={inputClassName()} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Agra, India" maxLength={200} />
+          <input className="st-input" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Agra, India" maxLength={200} />
         </Field>
         <Field label="Phone (optional)">
-          <input className={inputClassName()} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 …" maxLength={30} />
+          <input className="st-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 …" maxLength={30} />
         </Field>
         <Field label="About you" full hint="Two or three sentences: what you build, what you're looking for.">
           <textarea className="st-input st-textarea" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="B.Tech CSE student building…" maxLength={5000} />
@@ -203,13 +199,13 @@ export function BasicInfoForm({
           </span>
         </Field>
         <Field label="LinkedIn URL (optional)">
-          <input className={inputClassName()} type="url" value={linkedin} onChange={(e) => setLinkedin(e.target.value)} placeholder="https://linkedin.com/in/…" />
+          <input className="st-input" type="url" value={linkedin} onChange={(e) => setLinkedin(e.target.value)} placeholder="https://linkedin.com/in/…" />
         </Field>
         <Field label="Portfolio URL (optional)">
-          <input className={inputClassName()} type="url" value={portfolio} onChange={(e) => setPortfolio(e.target.value)} placeholder="https://…" />
+          <input className="st-input" type="url" value={portfolio} onChange={(e) => setPortfolio(e.target.value)} placeholder="https://…" />
         </Field>
         <Field label="Skills" full hint="Comma-separated — e.g. Python, React, FastAPI. These are the skills recruiters match on.">
-          <input className={inputClassName()} value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Python, React, FastAPI" />
+          <input className="st-input" value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Python, React, FastAPI" />
         </Field>
       </div>
       <div>
@@ -270,7 +266,7 @@ export function GithubForm({
       <Field label="GitHub username (optional)" hint="Just a link on your profile — we don't verify it here. Leave it blank if you don't want to show one.">
         <span style={{ position: "relative", display: "block" }}>
           <Github size={16} aria-hidden="true" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--muted2)" }} />
-          <input className={inputClassName()} style={{ paddingLeft: 40 }} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="octocat or https://github.com/octocat" />
+          <input className="st-input" style={{ paddingLeft: 40 }} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="octocat or https://github.com/octocat" />
         </span>
       </Field>
       <div>
@@ -441,10 +437,10 @@ export function ProjectForm({
       <FormError message={error} />
       <div className="st-form-grid">
         <Field label="Project title">
-          <input className={inputClassName()} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="GroundTruth AI" />
+          <input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="GroundTruth AI" />
         </Field>
         <Field label="Your role (optional)">
-          <input className={inputClassName()} value={role} onChange={(e) => setRole(e.target.value)} maxLength={200} placeholder="Backend developer" />
+          <input className="st-input" value={role} onChange={(e) => setRole(e.target.value)} maxLength={200} placeholder="Backend developer" />
         </Field>
         <Field label="Type">
           <select className="st-input st-select" value={kind} onChange={(e) => setKind(e.target.value as "repository" | "described")}>
@@ -453,19 +449,19 @@ export function ProjectForm({
           </select>
         </Field>
         <Field label="Repository URL (optional)">
-          <input className={inputClassName()} type="url" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/…/…" />
+          <input className="st-input" type="url" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/…/…" />
         </Field>
         <Field label="What it does" full>
           <textarea className="st-input st-textarea" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What the project does, what you built, what it proves." maxLength={5000} />
         </Field>
         <Field label="Technologies" full hint="Comma-separated — e.g. Python, FastAPI, React.">
-          <input className={inputClassName()} value={tech} onChange={(e) => setTech(e.target.value)} placeholder="Python, FastAPI, React" />
+          <input className="st-input" value={tech} onChange={(e) => setTech(e.target.value)} placeholder="Python, FastAPI, React" />
         </Field>
         <Field label="Started (optional)">
-          <input className={inputClassName()} type="date" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} />
+          <input className="st-input" type="date" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} />
         </Field>
         <Field label="Ended (optional)">
-          <input className={inputClassName()} type="date" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} />
+          <input className="st-input" type="date" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} />
         </Field>
       </div>
       <div style={{ display: "flex", gap: 10 }}>
@@ -531,10 +527,10 @@ export function CodingProfileForm({
           </select>
         </Field>
         <Field label="Username">
-          <input className={inputClassName()} value={username} onChange={(e) => setUsername(e.target.value)} required maxLength={100} placeholder="gauravdev95" />
+          <input className="st-input" value={username} onChange={(e) => setUsername(e.target.value)} required maxLength={100} placeholder="gauravdev95" />
         </Field>
         <Field label="Profile URL (optional)" full>
-          <input className={inputClassName()} type="url" value={profileUrl} onChange={(e) => setProfileUrl(e.target.value)} placeholder="https://leetcode.com/u/…" />
+          <input className="st-input" type="url" value={profileUrl} onChange={(e) => setProfileUrl(e.target.value)} placeholder="https://leetcode.com/u/…" />
         </Field>
       </div>
       <p className="st-hint">
@@ -598,16 +594,16 @@ export function CertificateForm({
       <FormError message={error} />
       <div className="st-form-grid">
         <Field label="Certificate title">
-          <input className={inputClassName()} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={300} placeholder="AI/ML Internship Certificate" />
+          <input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={300} placeholder="AI/ML Internship Certificate" />
         </Field>
         <Field label="Issuer (optional)">
-          <input className={inputClassName()} value={issuer} onChange={(e) => setIssuer(e.target.value)} maxLength={200} placeholder="Infosys Springboard" />
+          <input className="st-input" value={issuer} onChange={(e) => setIssuer(e.target.value)} maxLength={200} placeholder="Infosys Springboard" />
         </Field>
         <Field label="Issued on (optional)">
-          <input className={inputClassName()} type="date" value={issuedAt} onChange={(e) => setIssuedAt(e.target.value)} />
+          <input className="st-input" type="date" value={issuedAt} onChange={(e) => setIssuedAt(e.target.value)} />
         </Field>
         <Field label="Credential URL (optional)">
-          <input className={inputClassName()} type="url" value={credentialUrl} onChange={(e) => setCredentialUrl(e.target.value)} placeholder="https://…/verify/…" />
+          <input className="st-input" type="url" value={credentialUrl} onChange={(e) => setCredentialUrl(e.target.value)} placeholder="https://…/verify/…" />
         </Field>
       </div>
       <div style={{ display: "flex", gap: 10 }}>
@@ -674,10 +670,10 @@ export function ExperienceForm({
       <FormError message={error} />
       <div className="st-form-grid">
         <Field label="Title">
-          <input className={inputClassName()} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="AI/ML Intern" />
+          <input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="AI/ML Intern" />
         </Field>
         <Field label="Organization">
-          <input className={inputClassName()} value={organization} onChange={(e) => setOrganization(e.target.value)} required maxLength={200} placeholder="Infosys Springboard" />
+          <input className="st-input" value={organization} onChange={(e) => setOrganization(e.target.value)} required maxLength={200} placeholder="Infosys Springboard" />
         </Field>
         <Field label="Type">
           <select className="st-input st-select" value={employmentType} onChange={(e) => setEmploymentType(e.target.value)}>
@@ -687,10 +683,10 @@ export function ExperienceForm({
           </select>
         </Field>
         <Field label="Started (optional)">
-          <input className={inputClassName()} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <input className="st-input" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         </Field>
         <Field label="Ended (optional)">
-          <input className={inputClassName()} type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} disabled={isCurrent} />
+          <input className="st-input" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} disabled={isCurrent} />
         </Field>
         <Field label="Current role">
           <label className="st-check-row">

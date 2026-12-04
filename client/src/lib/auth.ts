@@ -1,7 +1,7 @@
 // Typed auth client for the Ground Truth AI server.
 // Mirrors the server's /api/auth routes (server/src/routes/auth.ts).
 
-import { API_URL } from "./api-config";
+import { apiRequest } from "./http";
 
 export type DbRole = "candidate" | "recruiter" | "admin";
 
@@ -60,13 +60,8 @@ export function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return parts
     .slice(0, 2)
-    .map((p) => p[0]!.toUpperCase())
+    .map((p) => p.charAt(0).toUpperCase())
     .join("");
-}
-
-interface ErrorBody {
-  error?: string;
-  message?: string;
 }
 
 async function authRequest<T>(
@@ -74,19 +69,7 @@ async function authRequest<T>(
   init: RequestInit & { token?: string | null } = {},
 ): Promise<T> {
   const { token, ...rest } = init;
-  const res = await fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(rest.headers ?? {}),
-    },
-  });
-  const body = (await res.json().catch(() => null)) as ErrorBody | null;
-  if (!res.ok) {
-    throw new Error(body?.error ?? body?.message ?? `Request failed: ${res.status}`);
-  }
-  return body as T;
+  return apiRequest<T>(path, { ...rest, auth: token ?? false });
 }
 
 export interface RegisterInput {

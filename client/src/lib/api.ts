@@ -2,6 +2,9 @@
 
 import { getToken } from "./auth";
 import { API_URL } from "./api-config";
+import { apiRequest, ApiHttpError } from "./http";
+
+export { ApiHttpError };
 
 export interface Job {
   id: string;
@@ -70,53 +73,14 @@ export function formatMatchScore(score: string | number | null): string | null {
   return `${Math.round(n * 100)}%`;
 }
 
-export interface ApiError {
-  message: string;
-}
-
+// Public (unauthenticated) read. The server's error shape is
+// `{ error }`, not `{ message }` — apiRequest reads `error` first.
 async function request<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as ApiError | null;
-    throw new Error(body?.message ?? `Request failed: ${res.status}`);
-  }
-  return res.json() as Promise<T>;
-}
-
-/** Error from an authed API call, carrying the HTTP status so callers can
- *  tell a 403 (e.g. a recruiter-only report) apart from other failures. */
-export class ApiHttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "ApiHttpError";
-    this.status = status;
-  }
+  return apiRequest<T>(path, { auth: false, cache: "no-store" });
 }
 
 async function authedRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  if (!token) throw new Error("You are signed out — please sign in again.");
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init.headers ?? {}),
-    },
-  });
-  if (res.status === 204) return undefined as T;
-  const body = (await res.json().catch(() => null)) as
-    | { error?: string }
-    | null;
-  if (!res.ok) {
-    throw new ApiHttpError(
-      res.status,
-      (body as { error?: string } | null)?.error ??
-        `Request failed: ${res.status}`,
-    );
-  }
-  return body as T;
+  return apiRequest<T>(path, init);
 }
 
 export function fetchJobs(): Promise<Job[]> {
@@ -141,13 +105,30 @@ export function formatSalaryRange(job: Pick<Job, "salary_min" | "salary_max" | "
   return null;
 }
 
-/** "Full-time", "Internship", … from the stored employment_type value. */
+/** "Full-time", "Internship", … from the stored employment_type value.
+ *  One canonical implementation — lib/student.ts and lib/recruiter.ts
+ *  re-export it (their option lists differ, but the labels agree).
+ *  Unknown values fall back to capitalised words ("open_source" →
+ *  "Open Source"). */
+const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
+  full_time: "Full-time",
+  part_time: "Part-time",
+  contract: "Contract",
+  internship: "Internship",
+  freelance: "Freelance",
+  research: "Research",
+  open_source: "Open Source",
+};
+
 export function employmentTypeLabel(value: string | null): string {
   if (!value) return "—";
-  return value
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  return (
+    EMPLOYMENT_TYPE_LABELS[value] ??
+    value
+      .split("_")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ")
+  );
 }
 
 /** Apply to a job as the signed-in candidate (one application per job). */
@@ -1209,7 +1190,6 @@ export function executionTerminalWsUrl(executionSessionId: string): string | nul
   return `${httpUrl}/ws/execution/${encodeURIComponent(executionSessionId)}/terminal?token=${encodeURIComponent(token)}`;
 }
 
-export { API_URL as ASSESSMENT_API_URL };
 
 // ── Phase 7: messaging, notifications, contact ────────────────────────────
 
@@ -1316,18 +1296,9 @@ export function submitContact(input: {
   message: string;
   source?: "contact_page" | "landing_demo";
 }): Promise<{ id: string; created_at: string; message: string }> {
-  return fetch(`${API_URL}/api/contact`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  }).then(async (res) => {
-    const body = (await res.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    if (!res.ok) {
-      throw new Error(body?.error ?? `Request failed: ${res.status}`);
-    }
-    return body as { id: string; created_at: string; message: string };
-  });
+  return apiRequest<{ id: string; created_at: string; message: string }>(
+    "/api/contact",
+    { auth: false, method: "POST", body: input },
+  );
 }
 

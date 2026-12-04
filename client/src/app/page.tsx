@@ -5,8 +5,9 @@
 // Converted faithfully from the approved preview artifact
 // (groundtruth-landing-page, approved 17 Nov 2026).
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, MouseEvent } from "react";
+import { submitContact } from "@/lib/api";
 
 const CSS = `:root{
   --blue:#1E2BDA; --blue2:#2F4BFF; --blue-soft:#EEF0FF; --ink:#08080A; --muted:#5A5B6B; --muted2:#A2A9C4;
@@ -498,21 +499,22 @@ export default function Home() {
     });
   }, [faqOpen]);
 
-  const showQuote = (n: number) => {
+  // Only the timer ref, setState setters and the module-level QUOTES
+  // are involved, so this is stable for the lifetime of the page.
+  const showQuote = useCallback((n: number) => {
     if (quoteTimer.current) window.clearTimeout(quoteTimer.current);
     setQuoteFading(true);
     quoteTimer.current = window.setTimeout(() => {
       setQi(((n % QUOTES.length) + QUOTES.length) % QUOTES.length);
       setQuoteFading(false);
     }, 230);
-  };
+  }, []);
 
   // Testimonials auto-advance every 7s.
   useEffect(() => {
     const id = window.setInterval(() => showQuote(qi + 1), 7000);
     return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qi]);
+  }, [qi, showQuote]);
 
   // Pricing toggle (Monthly <-> Annual), with the amount bump animation.
   const onBilling = (e: MouseEvent<HTMLButtonElement>) => {
@@ -545,10 +547,31 @@ export default function Home() {
     });
   };
 
-  const onDemo = (e: FormEvent<HTMLFormElement>) => {
+  // The form collects only an email, so it is sent as the contact
+  // name too — the contact API stores it as a demo request
+  // (source: "landing_demo") and returns its own confirmation message.
+  const onDemo = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setDemoMsg("Thanks — our team will reach out to schedule your demo.");
-    e.currentTarget.reset();
+    const form = e.currentTarget;
+    const email = String(new FormData(form).get("email") ?? "").trim();
+    if (!email) return;
+    setDemoMsg("Sending…");
+    try {
+      const res = await submitContact({
+        name: email,
+        email,
+        message: "Demo request from the landing page.",
+        source: "landing_demo",
+      });
+      setDemoMsg(res.message);
+      form.reset();
+    } catch (err) {
+      setDemoMsg(
+        err instanceof Error
+          ? err.message
+          : "Could not send your demo request — please try again.",
+      );
+    }
   };
 
   return (
@@ -869,7 +892,7 @@ export default function Home() {
           </div>
           <div className="foot-right" id="footer-demo">
             <p>Proof over claims, powered by verified evidence.</p>
-            <form className="demo-form" id="demoForm" onSubmit={onDemo}><input type="email" required placeholder="Enter your work email..." aria-label="Work email" /><button className="btn btn-blue" type="submit">Get a Demo</button></form>
+            <form className="demo-form" id="demoForm" onSubmit={onDemo}><input type="email" name="email" required placeholder="Enter your work email..." aria-label="Work email" /><button className="btn btn-blue" type="submit">Get a Demo</button></form>
             <p id="demoMsg" style={{ fontSize: "13px", color: "var(--blue)", fontWeight: "700", marginTop: "10px", minHeight: "18px" }}>{demoMsg}</p>
           </div>
         </div>

@@ -5,7 +5,7 @@
 // competency profile at a glance.
 //
 // Provisional vs verified (classification rule
-// `provisional-vs-verified-v1`, backend v2 in f146b67): the `category`
+// `provisional-vs-verified-v3`): the `category`
 // prop is the VERIFIED category only — the server derives it in SQL and
 // returns null for it unless the profile is Complete with complete
 // interview coverage. The chip is the belt-and-braces layer (Phase 2

@@ -4,11 +4,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, MessageSquare, Send } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
-import { StudentShell, StudentPageHead } from "@/components/student/StudentShell";
-import {
-  RecruiterShell,
-  RecruiterPageHead,
-} from "@/components/recruiter/RecruiterShell";
+import { StudentShell } from "@/components/student/StudentShell";
+import { RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { PageHead } from "@/components/AppShell";
 import { useAuth } from "@/lib/auth-context";
 import {
   ApiHttpError,
@@ -38,26 +36,6 @@ function Shell({
     <StudentShell>{children}</StudentShell>
   ) : (
     <RecruiterShell>{children}</RecruiterShell>
-  );
-}
-
-function PageHead({
-  role,
-  eyebrow,
-  title,
-  sub,
-  actions,
-}: {
-  role: Role;
-  eyebrow: string;
-  title: ReactNode;
-  sub?: string;
-  actions?: ReactNode;
-}) {
-  return role === "candidate" ? (
-    <StudentPageHead eyebrow={eyebrow} title={title} sub={sub} actions={actions} />
-  ) : (
-    <RecruiterPageHead eyebrow={eyebrow} title={title} sub={sub} actions={actions} />
   );
 }
 
@@ -111,7 +89,6 @@ function ThreadListContent({ role }: { role: Role }) {
   return (
     <>
       <PageHead
-        role={role}
         eyebrow="Messages"
         title={
           <>
@@ -265,7 +242,6 @@ function ThreadContent({
   return (
     <>
       <PageHead
-        role={role}
         eyebrow="Messages"
         title={
           <>
