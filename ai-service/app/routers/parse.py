@@ -21,10 +21,8 @@ def extract_text(data: bytes, content_hint: str = "") -> str:
             return text
     except Exception:
         pass  # Not a readable PDF — try plain text below.
-    try:
-        return data.decode("utf-8", errors="replace")
-    except Exception as exc:  # pragma: no cover - defensive
-        raise HTTPException(status_code=422, detail=f"Could not extract text: {exc}")
+    # errors="replace" never raises, so this always returns.
+    return data.decode("utf-8", errors="replace")
 
 
 @router.post("/parse-resume", response_model=ParseResumeResponse)

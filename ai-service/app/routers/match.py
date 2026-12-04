@@ -26,6 +26,20 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+def _parse_vector(value: object) -> list[float]:
+    # Parse the pgvector text form into floats. pgvector outputs vectors
+    # as "[0.1,0.2,...]" (brackets); a Postgres array cast outputs
+    # "{0.1,0.2,...}" (braces). Both forms occur depending on how the row
+    # was inserted, so strip either — the old code stripped only braces
+    # and crashed with ValueError (HTTP 500) on real bracket-form rows
+    # (found 23 Nov 2026: /match returned 500 after storing vectors via
+    # the Express worker's JSON-array insert).
+    raw = str(value).strip().strip("[]{}")
+    if not raw:
+        return []
+    return [float(v) for v in raw.split(",") if v.strip()]
+
+
 @router.post("/match", response_model=MatchResponse)
 def match(req: MatchRequest) -> MatchResponse:
     # A dead/unreachable database is a dependency outage, not a bug in the
@@ -57,19 +71,6 @@ def match(req: MatchRequest) -> MatchResponse:
         )
     cand = by_type["candidate"]
     job = by_type["job"]
-    # Parse the pgvector text form into floats. pgvector outputs vectors
-    # as "[0.1,0.2,...]" (brackets); a Postgres array cast outputs
-    # "{0.1,0.2,...}" (braces). Both forms occur depending on how the row
-    # was inserted, so strip either — the old code stripped only braces
-    # and crashed with ValueError (HTTP 500) on real bracket-form rows
-    # (found 23 Nov 2026: /match returned 500 after storing vectors via
-    # the Express worker's JSON-array insert).
-    def _parse_vector(value: object) -> list[float]:
-        raw = str(value).strip().strip("[]{}")
-        if not raw:
-            return []
-        return [float(v) for v in raw.split(",") if v.strip()]
-
     cand_vec = _parse_vector(cand["embedding"])
     job_vec = _parse_vector(job["embedding"])
     score = _cosine(cand_vec, job_vec)
