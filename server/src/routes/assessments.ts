@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { parseBody } from "../utils/validation";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { assessmentRateLimit, llmRateLimit } from "../middleware/rateLimit";
 import {
@@ -27,6 +28,7 @@ import {
   workspaceDirFor,
 } from "../services/assessments";
 import { analyzeProfileStrengthWithAI } from "../services/strength";
+import { recruiterOwnsApplication } from "../services/applicationAccess";
 import { loadFullProfile } from "../services/student";
 import { evaluateAssessment, getEvaluation } from "../services/evaluation";
 import {
@@ -223,17 +225,14 @@ router.post(
   "/projects/select",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = createAssessmentSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
+    const data = parseBody(createAssessmentSchema, req.body);
     const id = await candidateId(req);
     const assessment = await createAssessment({
       candidateId: id,
-      projectId: parsed.data.projectId,
-      repoUrl: parsed.data.repoUrl,
-      source: parsed.data.source,
-      timeLimitMinutes: parsed.data.timeLimitMinutes,
+      projectId: data.projectId,
+      repoUrl: data.repoUrl,
+      source: data.source,
+      timeLimitMinutes: data.timeLimitMinutes,
     });
     res.status(201).json(assessment);
   }),
@@ -243,19 +242,14 @@ router.post(
   "/projects/analyze",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ assessmentId: z.string().uuid(), repoUrl: z.string().url().optional(), files: filesSchema })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ assessmentId: z.string().uuid(), repoUrl: z.string().url().optional(), files: filesSchema }), req.body);    const id = await candidateId(req);
     res.json(
       await analyzeRepository({
-        assessmentId: parsed.data.assessmentId,
+        assessmentId: data.assessmentId,
         candidateId: id,
-        files: parsed.data.files,
-        repoUrl: parsed.data.repoUrl,
+        files: data.files,
+        repoUrl: data.repoUrl,
       }),
     );
   }),
@@ -269,18 +263,13 @@ router.post(
   "/projects/analyze-github-url",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ assessmentId: z.string().uuid(), repoUrl: z.string().min(1).max(500) })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ assessmentId: z.string().uuid(), repoUrl: z.string().min(1).max(500) }), req.body);    const id = await candidateId(req);
     res.json(
       await analyzePublicRepoUrl({
-        assessmentId: parsed.data.assessmentId,
+        assessmentId: data.assessmentId,
         candidateId: id,
-        repoUrl: parsed.data.repoUrl,
+        repoUrl: data.repoUrl,
       }),
     );
   }),
@@ -291,18 +280,15 @@ router.post(
   "/",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = createAssessmentSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
+    const data = parseBody(createAssessmentSchema, req.body);
     const id = await candidateId(req);
     res.status(201).json(
       await createAssessment({
         candidateId: id,
-        projectId: parsed.data.projectId,
-        repoUrl: parsed.data.repoUrl,
-        source: parsed.data.source,
-        timeLimitMinutes: parsed.data.timeLimitMinutes,
+        projectId: data.projectId,
+        repoUrl: data.repoUrl,
+        source: data.source,
+        timeLimitMinutes: data.timeLimitMinutes,
       }),
     );
   }),
@@ -387,22 +373,17 @@ router.post(
   "/:id/start",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
+    const data = parseBody(z
       .object({
         sessionId: z.string().uuid(),
         initialFiles: z.record(z.string()).optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+      }), req.body);    const id = await candidateId(req);
     res.json(
       await startAssessment({
         assessmentId: req.params.id,
         candidateId: id,
-        sessionId: parsed.data.sessionId,
-        initialFiles: parsed.data.initialFiles,
+        sessionId: data.sessionId,
+        initialFiles: data.initialFiles,
       }),
     );
   }),
@@ -422,20 +403,15 @@ router.put(
   "/:id/files/:path(*)",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ content: z.string().max(2_000_000), sessionId: z.string().uuid() })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ content: z.string().max(2_000_000), sessionId: z.string().uuid() }), req.body);    const id = await candidateId(req);
     res.json(
       await saveFile({
         assessmentId: req.params.id,
         candidateId: id,
-        sessionId: parsed.data.sessionId,
+        sessionId: data.sessionId,
         path: req.params.path as string,
-        content: parsed.data.content,
+        content: data.content,
       }),
     );
   }),
@@ -446,28 +422,23 @@ router.post(
   "/:id/events",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
+    const data = parseBody(z
       .object({
         sessionId: z.string().uuid(),
         eventType: z.string().min(1).max(50),
         filePath: z.string().max(500).optional().nullable(),
         metadata: z.record(z.unknown()).optional(),
         clientEventId: z.string().max(100).optional().nullable(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+      }), req.body);    const id = await candidateId(req);
     await loadAssessmentForCandidate(req.params.id, id);
     const stored = await recordEvent({
       assessmentId: req.params.id,
       candidateId: id,
-      sessionId: parsed.data.sessionId,
-      eventType: parsed.data.eventType,
-      filePath: parsed.data.filePath,
-      metadata: (parsed.data.metadata ?? {}) as Record<string, unknown>,
-      clientEventId: parsed.data.clientEventId,
+      sessionId: data.sessionId,
+      eventType: data.eventType,
+      filePath: data.filePath,
+      metadata: (data.metadata ?? {}) as Record<string, unknown>,
+      clientEventId: data.clientEventId,
     });
     res.status(stored ? 201 : 200).json({ recorded: stored !== null });
   }),
@@ -534,19 +505,14 @@ router.post(
   "/:id/execution/run",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ sessionId: z.string().uuid(), command: z.array(z.string().min(1)).min(1).max(10) })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ sessionId: z.string().uuid(), command: z.array(z.string().min(1)).min(1).max(10) }), req.body);    const id = await candidateId(req);
     res.json(
       await runInSandbox({
         assessmentId: req.params.id,
         candidateId: id,
-        sessionId: parsed.data.sessionId,
-        command: parsed.data.command,
+        sessionId: data.sessionId,
+        command: data.command,
         kind: "run",
       }),
     );
@@ -557,22 +523,17 @@ router.post(
   "/:id/execution/test",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
+    const data = parseBody(z
       .object({
         sessionId: z.string().uuid(),
         command: z.array(z.string().min(1)).min(1).max(10).optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
-    const command = parsed.data.command ?? ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"];
+      }), req.body);    const id = await candidateId(req);
+    const command = data.command ?? ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"];
     res.json(
       await runInSandbox({
         assessmentId: req.params.id,
         candidateId: id,
-        sessionId: parsed.data.sessionId,
+        sessionId: data.sessionId,
         command,
         kind: "test",
       }),
@@ -585,15 +546,12 @@ router.post(
   "/:id/submit",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z.object({ sessionId: z.string().uuid() }).safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
+    const data = parseBody(z.object({ sessionId: z.string().uuid() }), req.body);
     const id = await candidateId(req);
     const result = await submitAssessment({
       assessmentId: req.params.id,
       candidateId: id,
-      sessionId: parsed.data.sessionId,
+      sessionId: data.sessionId,
     });
     res.json({
       status: "submitted",
@@ -642,13 +600,11 @@ router.get(
   asyncHandler(async (req: AuthRequest, res) => {
     const assessment = await loadAssessmentById(req.params.id);
     if (!req.user) throw new ApiError(401, "Unauthorized");
-    const allowed = await pool.query(
-      `SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
-        JOIN companies c ON c.id = j.company_id
-       WHERE a.candidate_id = $1 AND c.created_by = $2 LIMIT 1`,
-      [assessment.candidate_id, req.user.sub],
+    const allowed = await recruiterOwnsApplication(
+      assessment.candidate_id,
+      req.user.sub,
     );
-    if (!allowed.rows.length && req.user.role !== "admin") {
+    if (!allowed && req.user.role !== "admin") {
       throw new ApiError(403, "You can only view reports for candidates who applied to your jobs");
     }
     const events = await listEvents(req.params.id);
@@ -717,17 +673,12 @@ router.post(
   llmRateLimit,
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ roleId: z.string().min(1).max(100).optional() })
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ roleId: z.string().min(1).max(100).optional() }), req.body ?? {});    const id = await candidateId(req);
     const result = await generateInterview({
       assessmentId: req.params.id,
       candidateId: id,
-      roleId: parsed.data.roleId,
+      roleId: data.roleId,
     });
     // Public shape only: never send the full question specs (expected
     // points / rubrics) to the candidate — see toPublicGenerateResult.
@@ -763,16 +714,13 @@ router.post(
   "/interviews/:interviewId/session/readiness",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z.object({ acknowledged: z.boolean() }).safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
+    const data = parseBody(z.object({ acknowledged: z.boolean() }), req.body);
     const id = await candidateId(req);
     res.json(
       await confirmReadiness({
         interviewId: req.params.interviewId,
         candidateId: id,
-        acknowledged: parsed.data.acknowledged,
+        acknowledged: data.acknowledged,
       }),
     );
   }),
@@ -794,24 +742,19 @@ router.post(
   llmRateLimit,
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
+    const data = parseBody(z
       .object({
         questionId: z.string().uuid(),
         answer: z.string().max(20000),
         confirmShort: z.boolean().optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+      }), req.body);    const id = await candidateId(req);
     res.json(
       await submitSessionAnswer({
         interviewId: req.params.interviewId,
         candidateId: id,
-        questionId: parsed.data.questionId,
-        answer: parsed.data.answer,
-        confirmShort: parsed.data.confirmShort,
+        questionId: data.questionId,
+        answer: data.answer,
+        confirmShort: data.confirmShort,
       }),
     );
   }),
@@ -863,18 +806,13 @@ router.post(
   llmRateLimit,
   requireRole("candidate", "admin"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ questionId: z.string().uuid() })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    if (!req.user) throw new ApiError(401, "Unauthorized");
+    const data = parseBody(z
+      .object({ questionId: z.string().uuid() }), req.body);    if (!req.user) throw new ApiError(401, "Unauthorized");
     if (req.user.role === "admin") {
       res.json(
         await retryEvaluation({
           interviewId: req.params.interviewId,
-          questionId: parsed.data.questionId,
+          questionId: data.questionId,
           isAdmin: true,
         }),
       );
@@ -884,7 +822,7 @@ router.post(
     res.json(
       await retryEvaluation({
         interviewId: req.params.interviewId,
-        questionId: parsed.data.questionId,
+        questionId: data.questionId,
         candidateId: id,
       }),
     );
@@ -947,17 +885,12 @@ router.post(
   "/:id/competency/compute",
   requireRole("candidate"),
   asyncHandler(async (req: AuthRequest, res) => {
-    const parsed = z
-      .object({ roleId: z.string().min(1).max(100).optional() })
-      .safeParse(req.body ?? {});
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues.map((i) => i.message).join("; "));
-    }
-    const id = await candidateId(req);
+    const data = parseBody(z
+      .object({ roleId: z.string().min(1).max(100).optional() }), req.body ?? {});    const id = await candidateId(req);
     // Ownership first: only the assessment's own candidate may compute.
     await loadAssessmentForCandidate(req.params.id, id);
     const result = await computeCompetencyProfileForAssessment(req.params.id, {
-      roleId: parsed.data.roleId,
+      roleId: data.roleId,
     });
     res.status(result.fresh ? 201 : 200).json(result);
   }),

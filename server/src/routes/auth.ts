@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pool } from "../config/db";
 import { emailConfigured, env } from "../config/env";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { parseBody } from "../utils/validation";
 import { resetPasswordMail, sendMail } from "../services/email";
 import { requireAuth, type AuthRequest } from "../middleware/auth";
 import {
@@ -109,11 +110,8 @@ router.post(
   "/register",
   authRateLimit,
   asyncHandler(async (req, res) => {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid registration data");
-    }
-    const { email, password, full_name, role, company_name } = parsed.data;
+    const data = parseBody(registerSchema, req.body);
+    const { email, password, full_name, role, company_name } = data;
     const dbRole = dbRoleForSignupRole(role);
 
     const existing = await pool.query("SELECT id FROM users WHERE email = $1", [email]);
@@ -153,11 +151,8 @@ router.post(
   "/login",
   loginRateLimit,
   asyncHandler(async (req, res) => {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid login data");
-    }
-    const { email, password } = parsed.data;
+    const data = parseBody(loginSchema, req.body);
+    const { email, password } = data;
     const { rows } = await pool.query<UserRow>(
       "SELECT id, email, full_name, role, password_hash FROM users WHERE email = $1",
       [email],
@@ -198,11 +193,8 @@ router.post(
   "/forgot-password",
   forgotPasswordRateLimit,
   asyncHandler(async (req, res) => {
-    const parsed = forgotSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid email");
-    }
-    const { email } = parsed.data;
+    const data = parseBody(forgotSchema, req.body);
+    const { email } = data;
     const generic = {
       message: "If an account exists for this email, a password-reset link has been sent.",
     };
@@ -249,11 +241,8 @@ router.post(
   "/reset-password",
   authRateLimit,
   asyncHandler(async (req, res) => {
-    const parsed = resetSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid reset data");
-    }
-    const { token, new_password } = parsed.data;
+    const data = parseBody(resetSchema, req.body);
+    const { token, new_password } = data;
     const { rows } = await pool.query<{
       id: string;
       user_id: string;

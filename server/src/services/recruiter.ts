@@ -1,4 +1,5 @@
 import { pool } from "../config/db";
+import { LATEST_COMPETENCY_SQL } from "./competencySql";
 
 /**
  * Recruiter profile service — Phase 3.
@@ -360,19 +361,7 @@ export async function loadRecruiterDashboard(
          WHERE candidate_id = a.candidate_id AND job_id = a.job_id
          ORDER BY created_at DESC LIMIT 1
        ) m ON true
-       LEFT JOIN LATERAL (
-         SELECT cr.overall_score,
-                CASE WHEN cr.status = 'Complete'
-                          AND COALESCE((cr.result->'profile'->'interviewCoverage'->>'complete')::boolean, true)
-                     THEN cr.overall_category ELSE NULL END AS overall_category,
-                cr.status,
-                COALESCE(cr.result->'profile'->>'provisionalCategory', cr.overall_category) AS provisional_category,
-                COALESCE(cr.result->'profile'->>'classificationRuleVersion', 'pre-provisional-vs-verified (overallCategory was provisional)') AS classification_rule_version,
-                cr.result->'profile'->'interviewCoverage'->>'provisionalNote' AS provisional_note
-         FROM competency_results cr
-         WHERE cr.candidate_id = a.candidate_id
-         ORDER BY cr.computed_at DESC LIMIT 1
-       ) comp ON true
+       ${LATEST_COMPETENCY_SQL}
        WHERE j.company_id = $1 ORDER BY a.created_at DESC LIMIT 5`,
       [companyId],
     ),

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
+import { env } from "../config/env";
+import { isUuid } from "../utils/validation";
 
 // ── Live assessment monitoring ─────────────────────────────────────────────
 // Every event carries assessment_id, candidate_id, session_id, event_type,
@@ -49,9 +51,8 @@ export const MONITORING_COLLECTED = [
 ];
 export const MONITORING_PURPOSE =
   "To evidence the engineering work behind an assessment, help recruiters understand how a solution was built, and generate a personalised interview. It is never used to auto-reject a candidate.";
-export const MONITORING_RETENTION_DAYS = Number(
-  process.env.MONITORING_RETENTION_DAYS ?? 90,
-);
+// Retention comes from config/env.ts (single parsed source for env vars).
+export const MONITORING_RETENTION_DAYS = env.monitoringRetentionDays;
 export const MONITORING_RECRUITER_VISIBILITY =
   "Recruiters see the monitoring report (durations, files changed, test history, timeline, AI-assistant usage disclosure, integrity status) only after submission. Raw keystrokes, terminal output beyond excerpts, and file contents outside the submitted snapshot are never shared.";
 
@@ -74,10 +75,6 @@ export interface StoredEvent {
   file_path: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
-}
-
-function isUuid(v: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
 
 /**
@@ -139,7 +136,7 @@ export async function recordEvent(
         [
           input.assessmentId,
           filePath ?? "",
-          input.eventType.replace("file_", "") as string,
+          input.eventType.replace("file_", ""),
           JSON.stringify({
             linesAdded: (meta.lines_added as number | undefined) ?? null,
             linesRemoved: (meta.lines_removed as number | undefined) ?? null,
@@ -268,6 +265,18 @@ const ACTIVITY_TYPES = new Set([
  * neutral and evidence-based: low activity or frequent errors are reported
  * as facts (counts + timestamps), never as a judgement of ability.
  */
+/** Distinct non-empty file paths touched by one event type, in first-seen order. */
+function uniqueFilePaths(events: StoredEvent[], eventType: string): string[] {
+  return [
+    ...new Set(
+      events
+        .filter((e) => e.event_type === eventType)
+        .map((e) => e.file_path ?? "")
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export function buildActivitySummary(
   assessmentId: string,
   events: StoredEvent[],
@@ -291,30 +300,9 @@ export function buildActivitySummary(
       : null;
   const idle = computeIdlePeriods(sorted);
   const idleSeconds = idle.reduce((s, p) => s + p.seconds, 0);
-  const filesModified = [
-    ...new Set(
-      sorted
-        .filter((e) => e.event_type === "file_modified")
-        .map((e) => e.file_path ?? "")
-        .filter(Boolean),
-    ),
-  ];
-  const filesCreated = [
-    ...new Set(
-      sorted
-        .filter((e) => e.event_type === "file_created")
-        .map((e) => e.file_path ?? "")
-        .filter(Boolean),
-    ),
-  ];
-  const filesDeleted = [
-    ...new Set(
-      sorted
-        .filter((e) => e.event_type === "file_deleted")
-        .map((e) => e.file_path ?? "")
-        .filter(Boolean),
-    ),
-  ];
+  const filesModified = uniqueFilePaths(sorted, "file_modified");
+  const filesCreated = uniqueFilePaths(sorted, "file_created");
+  const filesDeleted = uniqueFilePaths(sorted, "file_deleted");
   const testRuns = sorted.filter((e) => e.event_type === "test_run");
   const testTotals = testRuns.reduce(
     (acc, e) => ({

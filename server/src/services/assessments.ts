@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "../config/db";
 import { ApiError } from "../middleware/errorHandler";
 import { getOrCreateCandidateForUser } from "./student";
 import { snapshotHash } from "./monitoring";
 import {
+  detectSandbox,
   prepareWorkspace,
   readWorkspaceFiles,
   runSandboxed,
@@ -21,7 +22,7 @@ import {
   parseGitHubRepoUrl,
   type PublicRepoFetch,
 } from "./githubPublicRepo";
-import { recordEvent } from "./monitoring";
+import { recordConsent, recordEvent } from "./monitoring";
 
 // ── Assessment orchestration ───────────────────────────────────────────────
 // Owns the assessment lifecycle: create → select project/repo → analyse →
@@ -194,7 +195,6 @@ export async function listAssessments(
 /** The bundled demo project files, read from the repo at runtime. */
 export async function loadDemoProjectFiles(): Promise<Record<string, string>> {
   const root = path.resolve(__dirname, "..", "..", "..", "groundtruth-assessment-demo");
-  const { readdir } = await import("node:fs/promises");
   const out: Record<string, string> = {};
   async function walk(dir: string, prefix: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -606,7 +606,6 @@ export async function giveConsent(
   if (assessment.status !== "draft" && assessment.status !== "ready") {
     throw new ApiError(409, `Cannot give consent while assessment is ${assessment.status}`);
   }
-  const { recordConsent } = await import("./monitoring");
   await recordConsent({ candidateId, assessmentId });
   const res = await pool.query(
     `UPDATE assessments SET consent_given_at = now(), consent_version = 'v1', updated_at = now()
@@ -674,7 +673,6 @@ export async function startAssessment(opts: {
        VALUES ($1, $2, 0, $3, $4) ON CONFLICT (assessment_id, version) DO NOTHING`,
       [opts.assessmentId, opts.candidateId, hash, JSON.stringify(files)],
     );
-    const { detectSandbox } = await import("./execution");
     const sandbox = await detectSandbox();
     const sessionRow = await client.query(
       `INSERT INTO execution_sessions (assessment_id, candidate_id, workspace_path, status, sandbox_backend)
@@ -755,7 +753,6 @@ export async function saveFile(opts: {
   // Keep the on-disk workspace in sync for the sandbox runner.
   const dir = workspaceDirFor(opts.assessmentId);
   const target = path.join(dir, opts.path);
-  const { mkdir, writeFile } = await import("node:fs/promises");
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, opts.content, "utf8");
   await recordEvent({
@@ -906,7 +903,6 @@ export async function submitAssessment(opts: {
     : [];
   let hiddenParsed = { passed: 0, failed: 0, total: 0, failures: [] as string[] };
   if (hiddenTests.length && hiddenRows.length) {
-    const { writeFile, rm, mkdir } = await import("node:fs/promises");
     const hiddenDir = path.join(dir, "_gt_hidden");
     await mkdir(hiddenDir, { recursive: true });
     try {

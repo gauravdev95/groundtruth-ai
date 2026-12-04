@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { isUuid, parseBody } from "../utils/validation";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { enqueueReembedding } from "../queues/jobs";
 import {
@@ -47,7 +48,7 @@ router.get(
   "/:id",
   asyncHandler(async (req, res) => {
     // A malformed id is "no such job", not a server error (22P02).
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    if (!isUuid(req.params.id)) {
       throw new ApiError(404, "Job not found");
     }
     const { rows } = await pool.query(`SELECT ${JOB_COLUMNS} WHERE j.id = $1`, [
@@ -70,18 +71,14 @@ router.post(
   requireAuth,
   requireRole("recruiter", "admin"),
   asyncHandler(async (req, res) => {
-    const parsed = createJobSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid job: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
-    const d = parsed.data;
+    const data = parseBody(createJobSchema, req.body, "Invalid job");
     if ((req as AuthRequest).user?.role === "recruiter") {
       const userId = (req as AuthRequest).user!.sub;
       const owned = await pool.query(
         `SELECT id FROM companies WHERE id = $1
           AND (created_by = $2
                OR id IN (SELECT company_id FROM recruiter_profiles WHERE user_id = $2))`,
-        [d.company_id, userId],
+        [data.company_id, userId],
       );
       if (owned.rows.length === 0) {
         throw new ApiError(
@@ -94,8 +91,8 @@ router.post(
       `INSERT INTO jobs (company_id, title, description, location, employment_type,
          salary_min, salary_max, salary_currency)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [d.company_id, d.title, d.description, d.location ?? null, d.employment_type,
-       d.salary_min ?? null, d.salary_max ?? null, d.salary_currency],
+      [data.company_id, data.title, data.description, data.location ?? null, data.employment_type,
+       data.salary_min ?? null, data.salary_max ?? null, data.salary_currency],
     );
     const job = rows[0] as { id: string };
     // Embed the job description in the background — never block the response.

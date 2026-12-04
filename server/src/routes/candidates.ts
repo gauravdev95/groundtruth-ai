@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { isUuid, parseBody } from "../utils/validation";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { enqueueGithubAnalysis } from "../queues/jobs";
 
@@ -43,7 +44,7 @@ router.get(
   requireRole("recruiter", "admin"),
   asyncHandler(async (req, res) => {
     // A malformed id is "no such candidate", not a server error (22P02).
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    if (!isUuid(req.params.id)) {
       throw new ApiError(404, "Candidate not found");
     }
     const { rows } = await pool.query("SELECT * FROM candidates WHERE id = $1", [
@@ -60,16 +61,12 @@ router.post(
   "/",
   requireRole("admin"),
   asyncHandler(async (req, res) => {
-    const parsed = createCandidateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid candidate: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
-    const d = parsed.data;
+    const data = parseBody(createCandidateSchema, req.body, "Invalid candidate");
     const { rows } = await pool.query(
       `INSERT INTO candidates (full_name, email, headline, github_url, linkedin_url, location, summary)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [d.full_name, d.email, d.headline ?? null, d.github_url ?? null,
-       d.linkedin_url ?? null, d.location ?? null, d.summary ?? null],
+      [data.full_name, data.email, data.headline ?? null, data.github_url ?? null,
+       data.linkedin_url ?? null, data.location ?? null, data.summary ?? null],
     );
     const candidate = rows[0] as { id: string; github_url: string | null };
     let analysisJobId: string | null = null;

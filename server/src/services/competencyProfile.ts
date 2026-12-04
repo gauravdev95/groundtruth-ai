@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 import { ApiError } from "../middleware/errorHandler";
+import { recruiterOwnsApplication } from "./applicationAccess";
 import { loadAssessmentById } from "./assessments";
 import { getEvaluation } from "./evaluation";
 import { resolveRoleForCandidate } from "./interview";
@@ -967,13 +968,10 @@ export async function recruiterMayViewCompetencyProfile(opts: {
     [opts.assessmentId],
   );
   if (!assessment.rows.length) return false;
-  const allowed = await pool.query(
-    `SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
-      JOIN companies c ON c.id = j.company_id
-     WHERE a.candidate_id = $1 AND c.created_by = $2 LIMIT 1`,
-    [assessment.rows[0].candidate_id, opts.recruiterUserId],
+  return recruiterOwnsApplication(
+    assessment.rows[0].candidate_id,
+    opts.recruiterUserId,
   );
-  return allowed.rows.length > 0;
 }
 
 /** Recruiter read: same stored profile as the candidate view. */

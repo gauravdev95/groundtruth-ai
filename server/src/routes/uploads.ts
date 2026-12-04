@@ -4,6 +4,7 @@ import { z } from "zod";
 import { pool } from "../config/db";
 import { CLOUDINARY_FOLDERS, type UploadKind } from "../config/cloudinary";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { parseBody } from "../utils/validation";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { uploadRateLimit } from "../middleware/rateLimit";
 import { enqueueResumeParsing } from "../queues/jobs";
@@ -45,10 +46,7 @@ router.post(
   uploadRateLimit,
   upload.single("file"),
   asyncHandler(async (req, res) => {
-    const parsed = uploadBodySchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid upload: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
+    const data = parseBody(uploadBodySchema, req.body, "Invalid upload");
     if (!req.file) throw new ApiError(400, "No file uploaded");
     const user = (req as AuthRequest).user!;
     const { rows: meRows } = await pool.query<{ full_name: string }>(
@@ -60,7 +58,7 @@ router.post(
       user.email,
       meRows[0]?.full_name ?? "Student",
     );
-    const { kind, candidate_id } = parsed.data;
+    const { kind, candidate_id } = data;
     if (candidate_id && candidate_id !== own.id) {
       throw new ApiError(403, "You can only upload files for your own profile");
     }

@@ -1,6 +1,7 @@
 import { pool } from "../config/db";
 import { env } from "../config/env";
 import { ApiError } from "../middleware/errorHandler";
+import { recruiterOwnsApplication } from "./applicationAccess";
 import { chatJson, llmConfigured } from "./llm";
 import {
   assessInterviewCoverage,
@@ -2020,15 +2021,7 @@ export async function submitSessionAnswer(opts: {
     }
   }
 
-  const expectedPoints = Array.isArray(question.expected_points)
-    ? (question.expected_points as string[])
-    : [];
-  const contextTerms = [
-    ...((question.context?.changedFiles as string[] | undefined) ?? []).map((f) =>
-      f.split("/").pop() ?? f,
-    ),
-    ...((question.context?.technologies as string[] | undefined) ?? []),
-  ];
+  const { expectedPoints, contextTerms } = scoringContextFor(question);
   const scoringStarted = Date.now();
   const evaluation = await scoreSessionAnswer({
     question: question.question,
@@ -2373,13 +2366,10 @@ export async function recruiterMayViewInterview(opts: {
     [opts.interviewId],
   );
   if (!interview.rows.length) return false;
-  const allowed = await pool.query(
-    `SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
-      JOIN companies c ON c.id = j.company_id
-     WHERE a.candidate_id = $1 AND c.created_by = $2 LIMIT 1`,
-    [interview.rows[0].candidate_id, opts.recruiterUserId],
+  return recruiterOwnsApplication(
+    interview.rows[0].candidate_id,
+    opts.recruiterUserId,
   );
-  return allowed.rows.length > 0;
 }
 
 /** Recruiter report read (candidate + authorized recruiters only). */

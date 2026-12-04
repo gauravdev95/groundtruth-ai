@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { parseBody } from "../utils/validation";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import {
   COMPANY_SIZES,
@@ -53,22 +54,18 @@ const profileSchema = z.object({
 router.put(
   "/profile",
   asyncHandler(async (req, res) => {
-    const parsed = profileSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid profile: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
+    const data = parseBody(profileSchema, req.body, "Invalid profile");
     const userId = (req as AuthRequest).user!.sub;
-    const d = parsed.data;
     const { profile, company } = await getOrCreateRecruiterForUser(userId);
 
     const companyFieldsSent =
-      d.company_name !== undefined ||
-      d.company_website !== undefined ||
-      d.company_industry !== undefined ||
-      d.company_size !== undefined ||
-      d.company_location !== undefined ||
-      d.company_about !== undefined;
-    if (!company && companyFieldsSent && !d.company_name?.trim()) {
+      data.company_name !== undefined ||
+      data.company_website !== undefined ||
+      data.company_industry !== undefined ||
+      data.company_size !== undefined ||
+      data.company_location !== undefined ||
+      data.company_about !== undefined;
+    if (!company && companyFieldsSent && !data.company_name?.trim()) {
       throw new ApiError(
         400,
         "Company name is required to create your company profile",
@@ -78,10 +75,10 @@ router.put(
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      if (d.full_name !== undefined) {
+      if (data.full_name !== undefined) {
         await client.query(
           "UPDATE users SET full_name = $1, updated_at = now() WHERE id = $2",
-          [d.full_name, userId],
+          [data.full_name, userId],
         );
       }
       const sets: string[] = [];
@@ -90,9 +87,9 @@ router.put(
         values.push(value);
         sets.push(`${column} = $${values.length}`);
       };
-      if (d.job_title !== undefined) push("job_title", d.job_title);
-      if (d.phone !== undefined) push("phone", d.phone);
-      if (d.linkedin_url !== undefined) push("linkedin_url", d.linkedin_url);
+      if (data.job_title !== undefined) push("job_title", data.job_title);
+      if (data.phone !== undefined) push("phone", data.phone);
+      if (data.linkedin_url !== undefined) push("linkedin_url", data.linkedin_url);
       if (sets.length > 0) {
         await client.query(
           `UPDATE recruiter_profiles SET ${sets.join(", ")}, updated_at = now()
@@ -109,12 +106,12 @@ router.put(
           cValues.push(value);
           cSets.push(`${column} = $${cValues.length}`);
         };
-        if (d.company_name !== undefined) cPush("name", d.company_name);
-        if (d.company_website !== undefined) cPush("website", d.company_website);
-        if (d.company_industry !== undefined) cPush("industry", d.company_industry);
-        if (d.company_size !== undefined) cPush("size", d.company_size);
-        if (d.company_location !== undefined) cPush("location", d.company_location);
-        if (d.company_about !== undefined) cPush("description", d.company_about);
+        if (data.company_name !== undefined) cPush("name", data.company_name);
+        if (data.company_website !== undefined) cPush("website", data.company_website);
+        if (data.company_industry !== undefined) cPush("industry", data.company_industry);
+        if (data.company_size !== undefined) cPush("size", data.company_size);
+        if (data.company_location !== undefined) cPush("location", data.company_location);
+        if (data.company_about !== undefined) cPush("description", data.company_about);
         if (cSets.length > 0) {
           const updated = await client.query<CompanyRow>(
             `UPDATE companies SET ${cSets.join(", ")}, updated_at = now()
@@ -123,17 +120,17 @@ router.put(
           );
           companyRow = updated.rows[0] as CompanyRow;
         }
-      } else if (d.company_name?.trim()) {
+      } else if (data.company_name?.trim()) {
         const created = await client.query<CompanyRow>(
           `INSERT INTO companies (name, website, industry, size, location, description, created_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
           [
-            d.company_name.trim(),
-            d.company_website ?? null,
-            d.company_industry ?? null,
-            d.company_size ?? null,
-            d.company_location ?? null,
-            d.company_about ?? null,
+            data.company_name.trim(),
+            data.company_website ?? null,
+            data.company_industry ?? null,
+            data.company_size ?? null,
+            data.company_location ?? null,
+            data.company_about ?? null,
             userId,
           ],
         );

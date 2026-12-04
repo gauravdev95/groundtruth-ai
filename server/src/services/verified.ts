@@ -1,5 +1,6 @@
 import { pool } from "../config/db";
 import { ApiError } from "../middleware/errorHandler";
+import { recruiterOwnsApplication } from "./applicationAccess";
 import { loadFullProfile, computeCompleteness } from "./student";
 import { getEvaluation } from "./evaluation";
 import {
@@ -277,14 +278,7 @@ export async function recruiterMayViewCandidate(
   recruiterUserId: string,
   candidateId: string,
 ): Promise<boolean> {
-  const res = await pool.query(
-    `SELECT 1 FROM applications a
-      JOIN jobs j ON j.id = a.job_id
-      JOIN companies c ON c.id = j.company_id
-     WHERE a.candidate_id = $1 AND c.created_by = $2 LIMIT 1`,
-    [candidateId, recruiterUserId],
-  );
-  return res.rows.length > 0;
+  return recruiterOwnsApplication(candidateId, recruiterUserId);
 }
 
 export async function getCandidateEvidenceForRecruiter(opts: {

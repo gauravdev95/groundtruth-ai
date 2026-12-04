@@ -8,6 +8,7 @@ import { pool } from "../config/db";
 import { cloudinaryConfigured } from "../config/env";
 import { CLOUDINARY_FOLDERS } from "../config/cloudinary";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
+import { isUuid, parseBody } from "../utils/validation";
 import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { enqueueReembedding, enqueueResumeParsing } from "../queues/jobs";
 import { uploadBuffer } from "../services/cloudinary";
@@ -54,7 +55,7 @@ async function ownRow<T extends QueryResultRow>(
 }
 
 function mustUuid(value: string, label: string): void {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+  if (!isUuid(value)) {
     throw new ApiError(400, `Invalid ${label} id`);
   }
 }
@@ -103,12 +104,8 @@ router.get(
 router.put(
   "/profile",
   asyncHandler(async (req, res) => {
-    const parsed = profileSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid profile: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
+    const data = parseBody(profileSchema, req.body, "Invalid profile");
     const candidate = await ownCandidate(req as AuthRequest);
-    const d = parsed.data;
 
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -116,17 +113,17 @@ router.put(
       values.push(value);
       sets.push(`${column} = $${values.length}`);
     };
-    if (d.full_name !== undefined) push("full_name", d.full_name);
-    if (d.headline !== undefined) push("headline", d.headline);
-    if (d.location !== undefined) push("location", d.location);
-    if (d.summary !== undefined) push("summary", d.summary);
-    if (d.phone !== undefined) push("phone", d.phone);
-    if (d.degree !== undefined) push("degree", d.degree);
-    if (d.branch !== undefined) push("branch", d.branch);
-    if (d.graduation_year !== undefined) push("graduation_year", d.graduation_year);
-    if (d.target_roles !== undefined) push("target_roles", d.target_roles);
-    if (d.linkedin_url !== undefined) push("linkedin_url", d.linkedin_url);
-    if (d.portfolio_url !== undefined) push("portfolio_url", d.portfolio_url);
+    if (data.full_name !== undefined) push("full_name", data.full_name);
+    if (data.headline !== undefined) push("headline", data.headline);
+    if (data.location !== undefined) push("location", data.location);
+    if (data.summary !== undefined) push("summary", data.summary);
+    if (data.phone !== undefined) push("phone", data.phone);
+    if (data.degree !== undefined) push("degree", data.degree);
+    if (data.branch !== undefined) push("branch", data.branch);
+    if (data.graduation_year !== undefined) push("graduation_year", data.graduation_year);
+    if (data.target_roles !== undefined) push("target_roles", data.target_roles);
+    if (data.linkedin_url !== undefined) push("linkedin_url", data.linkedin_url);
+    if (data.portfolio_url !== undefined) push("portfolio_url", data.portfolio_url);
 
     const client = await pool.connect();
     try {
@@ -137,12 +134,12 @@ router.put(
           [...values, candidate.id],
         );
       }
-      if (d.skills !== undefined) {
+      if (data.skills !== undefined) {
         await client.query(
           "DELETE FROM candidate_skills WHERE candidate_id = $1 AND source = 'manual'",
           [candidate.id],
         );
-        for (const name of d.skills) {
+        for (const name of data.skills) {
           const clean = name.trim();
           if (!clean) continue;
           const skill = await client.query<{ id: string }>(
@@ -231,17 +228,12 @@ router.post(
 router.put(
   "/profile/github",
   asyncHandler(async (req, res) => {
-    const parsed = z
+    const data = parseBody(z
       .object({
         github_handle: z.string().max(100).optional(),
         github_url: z.string().url().max(300).nullable().optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      throw new ApiError(400, `Invalid GitHub info: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-    }
-    const candidate = await ownCandidate(req as AuthRequest);
-    const raw = parsed.data.github_handle ?? parsed.data.github_url ?? "";
+      }), req.body, "Invalid GitHub info");    const candidate = await ownCandidate(req as AuthRequest);
+    const raw = data.github_handle ?? data.github_url ?? "";
     if (!raw.trim()) {
       await pool.query(
         `UPDATE candidates
@@ -422,10 +414,7 @@ function registerCrud(config: CrudConfig, route: string): void {
   router.post(
     route,
     asyncHandler(async (req, res) => {
-      const parsed = config.schema.safeParse(req.body);
-      if (!parsed.success) {
-        throw new ApiError(400, `Invalid ${config.label}: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-      }
+      const data = parseBody(config.schema, req.body, "Invalid ${config.label}");
       const candidate = await ownCandidate(req as AuthRequest);
       if (config.maxOne) {
         const existing = await pool.query<{ count: string }>(
@@ -439,7 +428,7 @@ function registerCrud(config: CrudConfig, route: string): void {
           );
         }
       }
-      const d = parsed.data as Record<string, unknown>;
+      const d = data as Record<string, unknown>;
       const params = config.insertParams(d);
       const placeholders = params.map((_, i) => `$${i + 2}`).join(", ");
       const { rows } = await pool.query(
@@ -456,14 +445,11 @@ function registerCrud(config: CrudConfig, route: string): void {
     `${route}/:id`,
     asyncHandler(async (req, res) => {
       mustUuid(req.params.id, config.label);
-      const parsed = config.schema.safeParse(req.body);
-      if (!parsed.success) {
-        throw new ApiError(400, `Invalid ${config.label}: ${parsed.error.issues[0]?.message ?? "validation failed"}`);
-      }
+      const data = parseBody(config.schema, req.body, "Invalid ${config.label}");
       const candidate = await ownCandidate(req as AuthRequest);
       const existing = await ownRow(config.table, req.params.id, candidate.id);
       if (!existing) throw new ApiError(404, `${config.label} not found`);
-      const d = parsed.data as Record<string, unknown>;
+      const d = data as Record<string, unknown>;
       const sets = config.insertColumns.map((col, i) => `${col} = $${i + 1}`);
       const updatedAt = config.hasUpdatedAt ? ", updated_at = now()" : "";
       const { rows } = await pool.query(
