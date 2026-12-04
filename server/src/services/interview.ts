@@ -4,7 +4,6 @@ import { ApiError } from "../middleware/errorHandler";
 import { chatJson, llmConfigured, getLlmUsageLog, getLlmModel } from "./llm";
 import { loadAssessmentById } from "./assessments";
 import { getEvaluation } from "./evaluation";
-import { listEvents } from "./monitoring";
 import {
   FRAMEWORK_VERSION,
   type RoleFramework,
@@ -1007,4 +1006,3 @@ export async function listInterviewQuestions(
   return res.rows as (InterviewQuestionRow & { answer: string | null; score: number | null })[];
 }
 
-export { listEvents };

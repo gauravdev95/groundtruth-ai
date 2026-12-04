@@ -46,7 +46,7 @@ router.get(
 // GET /api/jobs/:id
 router.get(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     // A malformed id is "no such job", not a server error (22P02).
     if (!isUuid(req.params.id)) {
       throw new ApiError(404, "Job not found");
@@ -70,10 +70,10 @@ router.post(
   "/",
   requireAuth,
   requireRole("recruiter", "admin"),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const data = parseBody(createJobSchema, req.body, "Invalid job");
-    if ((req as AuthRequest).user?.role === "recruiter") {
-      const userId = (req as AuthRequest).user!.sub;
+    if (req.user?.role === "recruiter") {
+      const userId = req.user!.sub;
       const owned = await pool.query(
         `SELECT id FROM companies WHERE id = $1
           AND (created_by = $2
@@ -115,8 +115,8 @@ router.post(
   "/:id/apply",
   requireAuth,
   requireRole("candidate"),
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     const me = await pool.query<{ full_name: string }>(
       "SELECT full_name FROM users WHERE id = $1",
       [user.sub],
@@ -138,8 +138,8 @@ router.get(
   "/:id/applications",
   requireAuth,
   requireRole("recruiter", "admin"),
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(
       await listJobApplications(
         user.sub,

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApiError } from "./errorHandler";
+import { type AuthRequest } from "./auth";
 
 // In-memory token-bucket rate limiter (per key = IP + user id when known).
 // No Redis dependency: assessment routes are low-volume and this keeps the
@@ -21,7 +22,7 @@ export function rateLimit(opts: {
   const refillPerMs = opts.max / opts.windowMs;
   return (req: Request, _res: Response, next: NextFunction): void => {
     const userId =
-      (req as unknown as { user?: { sub?: string } }).user?.sub ?? "anon";
+      (req as AuthRequest).user?.sub ?? "anon";
     const key = `${opts.keyPrefix}:${req.ip ?? "?"}:${userId}`;
     const now = Date.now();
     let bucket = buckets.get(key);

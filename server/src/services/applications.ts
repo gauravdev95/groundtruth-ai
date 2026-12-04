@@ -1,5 +1,5 @@
 import { pool } from "../config/db";
-import { ApiError } from "../middleware/errorHandler";
+import { ApiError, isUniqueViolation } from "../middleware/errorHandler";
 import {
   getOrCreateCandidateForUser,
   loadFullProfile,
@@ -202,11 +202,7 @@ export async function applyForJob(
     };
   } catch (err) {
     // UNIQUE (candidate_id, job_id) — one application per student per job.
-    if (
-      err instanceof Error &&
-      "code" in err &&
-      (err as { code?: string }).code === "23505"
-    ) {
+    if (isUniqueViolation(err)) {
       throw new ApiError(409, "You have already applied to this role");
     }
     throw err;

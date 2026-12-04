@@ -138,7 +138,7 @@ router.post(
       await client.query("COMMIT");
       res.status(201).json(issueToken(user));
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();
@@ -276,7 +276,7 @@ router.post(
       );
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();

@@ -17,8 +17,8 @@ router.use(requireAuth, requireRole("candidate", "recruiter", "admin"));
 // GET /api/messages/threads — the caller's threads, newest activity first.
 router.get(
   "/threads",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(await listThreads(user.sub, user.role));
   }),
 );
@@ -27,8 +27,8 @@ router.get(
 // Reading marks the thread read for the caller.
 router.get(
   "/threads/:applicationId",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(await getThread(req.params.applicationId, user.sub, user.role));
   }),
 );
@@ -40,12 +40,12 @@ const sendSchema = z.object({
 // POST /api/messages/threads/:applicationId/messages — send a message.
 router.post(
   "/threads/:applicationId/messages",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const parsed = sendSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new ApiError(400, "Message must be between 1 and 5000 characters");
     }
-    const user = (req as AuthRequest).user!;
+    const user = req.user!;
     const message = await sendMessage({
       applicationId: req.params.applicationId,
       userId: user.sub,

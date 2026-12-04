@@ -166,7 +166,7 @@ export function extractTar(buffer: Buffer): { path: string; content: Buffer }[] 
     const name = header.subarray(0, 100).toString("utf8").replace(/\0.*$/s, "");
     const sizeOctal = header.subarray(124, 136).toString("utf8").replace(/\0.*$/s, "").trim();
     const size = sizeOctal === "" ? 0 : parseInt(sizeOctal, 8);
-    const typeflag = String.fromCharCode(header[156] as number);
+    const typeflag = String.fromCharCode(header[156]);
     const prefix = header.subarray(345, 500).toString("utf8").replace(/\0.*$/s, "");
     const dataStart = offset + 512;
     const dataEnd = dataStart + (Number.isNaN(size) ? 0 : size);

@@ -5,6 +5,7 @@ import multer from "multer";
 import type { QueryResultRow } from "pg";
 import { z } from "zod";
 import { pool } from "../config/db";
+import { ownCandidateId } from "../services/assessments";
 import { cloudinaryConfigured } from "../config/env";
 import { CLOUDINARY_FOLDERS } from "../config/cloudinary";
 import { ApiError, asyncHandler } from "../middleware/errorHandler";
@@ -13,12 +14,10 @@ import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { enqueueReembedding, enqueueResumeParsing } from "../queues/jobs";
 import { uploadBuffer } from "../services/cloudinary";
 import {
-  getOrCreateCandidateForUser,
   loadDashboard,
   loadFullProfile,
   MANDATORY_SECTIONS,
   parseGithubHandle,
-  type CandidateRow,
 } from "../services/student";
 
 const router = Router();
@@ -26,20 +25,6 @@ const router = Router();
 // Every student route: signed-in candidate only. The server is the
 // security boundary — the client's RequireAuth guard is UX on top.
 router.use(requireAuth, requireRole("candidate"));
-
-/** The logged-in student's own candidate row (created on first use). */
-async function ownCandidate(req: AuthRequest): Promise<CandidateRow> {
-  const user = req.user as { sub: string; email: string };
-  const me = await pool.query<{ full_name: string }>(
-    "SELECT full_name FROM users WHERE id = $1",
-    [user.sub],
-  );
-  return getOrCreateCandidateForUser(
-    user.sub,
-    user.email,
-    (me.rows[0] as { full_name: string } | undefined)?.full_name ?? "Student",
-  );
-}
 
 /** Load a sub-resource row only if it belongs to this student's candidate. */
 async function ownRow<T extends QueryResultRow>(
@@ -94,18 +79,18 @@ const profileSchema = z.object({
 // GET /api/student/profile — full profile + completeness + GitHub status.
 router.get(
   "/profile",
-  asyncHandler(async (req, res) => {
-    const candidate = await ownCandidate(req as AuthRequest);
-    res.json(await loadFullProfile(candidate.id));
+  asyncHandler(async (req: AuthRequest, res) => {
+    const candidateId = await ownCandidateId(req.user!.sub);
+    res.json(await loadFullProfile(candidateId));
   }),
 );
 
 // PUT /api/student/profile — update basic info (+ skills, replaced wholesale).
 router.put(
   "/profile",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const data = parseBody(profileSchema, req.body, "Invalid profile");
-    const candidate = await ownCandidate(req as AuthRequest);
+    const candidateId = await ownCandidateId(req.user!.sub);
 
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -131,13 +116,13 @@ router.put(
       if (sets.length > 0) {
         await client.query(
           `UPDATE candidates SET ${sets.join(", ")}, updated_at = now() WHERE id = $${values.length + 1}`,
-          [...values, candidate.id],
+          [...values, candidateId],
         );
       }
       if (data.skills !== undefined) {
         await client.query(
           "DELETE FROM candidate_skills WHERE candidate_id = $1 AND source = 'manual'",
-          [candidate.id],
+          [candidateId],
         );
         for (const name of data.skills) {
           const clean = name.trim();
@@ -151,7 +136,7 @@ router.put(
           await client.query(
             `INSERT INTO candidate_skills (candidate_id, skill_id, source)
              VALUES ($1, $2, 'manual') ON CONFLICT DO NOTHING`,
-            [candidate.id, (skill.rows[0] as { id: string }).id],
+            [candidateId, (skill.rows[0] as { id: string }).id],
           );
         }
       }
@@ -168,27 +153,27 @@ router.put(
     // candidate NEVER got an embedding, so POST /match could never score a
     // real candidate/job pair (found 23 Nov 2026: embeddings table held
     // only job rows). Best-effort: never block the profile response.
-    void enqueueReembedding("candidate", candidate.id).catch((err) => {
+    void enqueueReembedding("candidate", candidateId).catch((err) => {
       console.error("[student] failed to enqueue candidate re-embedding", err);
     });
-    res.json(await loadFullProfile(candidate.id));
+    res.json(await loadFullProfile(candidateId));
   }),
 );
 
 // POST /api/student/onboarding/choice — resume_upload | manual_entry.
 router.post(
   "/onboarding/choice",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const parsed = z
       .object({ choice: z.enum(["resume_upload", "manual_entry"]) })
       .safeParse(req.body);
     if (!parsed.success) {
       throw new ApiError(400, "choice must be resume_upload or manual_entry");
     }
-    const candidate = await ownCandidate(req as AuthRequest);
+    const candidateId = await ownCandidateId(req.user!.sub);
     await pool.query(
       "UPDATE candidates SET onboarding_choice = $1, updated_at = now() WHERE id = $2",
-      [parsed.data.choice, candidate.id],
+      [parsed.data.choice, candidateId],
     );
     res.json({ onboarding_choice: parsed.data.choice });
   }),
@@ -199,9 +184,9 @@ router.post(
 // exactly what is missing. Idempotent: re-completing is a no-op.
 router.post(
   "/profile/complete",
-  asyncHandler(async (req, res) => {
-    const candidate = await ownCandidate(req as AuthRequest);
-    const full = await loadFullProfile(candidate.id);
+  asyncHandler(async (req: AuthRequest, res) => {
+    const candidateId = await ownCandidateId(req.user!.sub);
+    const full = await loadFullProfile(candidateId);
     const missing = MANDATORY_SECTIONS.filter((s) => !full.completeness.sections[s].done);
     if (missing.length > 0) {
       throw new ApiError(
@@ -213,9 +198,9 @@ router.post(
       `UPDATE candidates
        SET onboarding_completed_at = COALESCE(onboarding_completed_at, now()), updated_at = now()
        WHERE id = $1`,
-      [candidate.id],
+      [candidateId],
     );
-    res.json(await loadFullProfile(candidate.id));
+    res.json(await loadFullProfile(candidateId));
   }),
 );
 
@@ -227,12 +212,13 @@ router.post(
 // never shows a verification badge for this field.
 router.put(
   "/profile/github",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const data = parseBody(z
       .object({
         github_handle: z.string().max(100).optional(),
         github_url: z.string().url().max(300).nullable().optional(),
-      }), req.body, "Invalid GitHub info");    const candidate = await ownCandidate(req as AuthRequest);
+      }), req.body, "Invalid GitHub info");
+    const candidateId = await ownCandidateId(req.user!.sub);
     const raw = data.github_handle ?? data.github_url ?? "";
     if (!raw.trim()) {
       await pool.query(
@@ -240,9 +226,9 @@ router.put(
          SET github_handle = NULL, github_url = NULL, github_handle_exists = NULL,
              github_checked_at = NULL, updated_at = now()
          WHERE id = $1`,
-        [candidate.id],
+        [candidateId],
       );
-      res.json(await loadFullProfile(candidate.id));
+      res.json(await loadFullProfile(candidateId));
       return;
     }
     const handle = parseGithubHandle(raw);
@@ -255,9 +241,9 @@ router.put(
        SET github_handle = $1, github_url = $2, github_handle_exists = NULL,
            github_checked_at = NULL, updated_at = now()
        WHERE id = $3`,
-      [handle, githubUrl, candidate.id],
+      [handle, githubUrl, candidateId],
     );
-    res.json(await loadFullProfile(candidate.id));
+    res.json(await loadFullProfile(candidateId));
   }),
 );
 
@@ -266,9 +252,9 @@ router.put(
 // Empty tables produce 0s and empty lists, never invented numbers.
 router.get(
   "/dashboard",
-  asyncHandler(async (req, res) => {
-    const candidate = await ownCandidate(req as AuthRequest);
-    res.json(await loadDashboard(candidate.id));
+  asyncHandler(async (req: AuthRequest, res) => {
+    const candidateId = await ownCandidateId(req.user!.sub);
+    res.json(await loadDashboard(candidateId));
   }),
 );
 
@@ -289,14 +275,15 @@ const resumeUpload = multer({
 router.post(
   "/resume",
   resumeUpload.single("file"),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     if (!req.file) throw new ApiError(400, "No file uploaded");
-    const candidate = await ownCandidate(req as AuthRequest);
+    const candidateId = await ownCandidateId(req.user!.sub);
+    const useCloudinary = cloudinaryConfigured();
     const safeName = req.file.originalname.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
     const fileName = `${Date.now()}-${safeName}`;
 
     let row: { id: string };
-    if (cloudinaryConfigured()) {
+    if (useCloudinary) {
       const result = await uploadBuffer(req.file.buffer, {
         folder: CLOUDINARY_FOLDERS.resume,
         resourceType: "auto",
@@ -305,7 +292,7 @@ router.post(
       const inserted = await pool.query<{ id: string }>(
         `INSERT INTO resumes (candidate_id, cloudinary_url, public_id, file_name, storage)
          VALUES ($1, $2, $3, $4, 'cloudinary') RETURNING id`,
-        [candidate.id, result.secure_url, result.public_id, req.file.originalname],
+        [candidateId, result.secure_url, result.public_id, req.file.originalname],
       );
       row = inserted.rows[0] as { id: string };
       await enqueueResumeParsing(row.id, result.secure_url).catch((err) => {
@@ -313,22 +300,22 @@ router.post(
         return null;
       });
     } else {
-      const dir = path.resolve(__dirname, "..", "..", "uploads", "resumes", candidate.id);
+      const dir = path.resolve(__dirname, "..", "..", "uploads", "resumes", candidateId);
       await mkdir(dir, { recursive: true });
       const localPath = path.join(dir, fileName);
       await writeFile(localPath, req.file.buffer);
       const inserted = await pool.query<{ id: string }>(
         `INSERT INTO resumes (candidate_id, file_name, storage, local_path)
          VALUES ($1, $2, 'local', $3) RETURNING id`,
-        [candidate.id, req.file.originalname, localPath],
+        [candidateId, req.file.originalname, localPath],
       );
       row = inserted.rows[0] as { id: string };
     }
     res.status(201).json({
-      resume: (await loadFullProfile(candidate.id)).resumes.find((r) => r.id === row.id) ?? null,
-      storage: cloudinaryConfigured() ? "cloudinary" : "local",
+      resume: (await loadFullProfile(candidateId)).resumes.find((r) => r.id === row.id) ?? null,
+      storage: useCloudinary ? "cloudinary" : "local",
       resume_parsing:
-        cloudinaryConfigured()
+        useCloudinary
           ? "enqueued"
           : "not available — resume parsing needs Cloudinary + the AI service; the file is stored and listed.",
     });
@@ -338,13 +325,13 @@ router.post(
 // GET /api/student/resume/:id/file — download your own locally stored resume.
 router.get(
   "/resume/:id/file",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     mustUuid(req.params.id, "resume");
-    const candidate = await ownCandidate(req as AuthRequest);
+    const candidateId = await ownCandidateId(req.user!.sub);
     const found = await ownRow<{ storage: string; local_path: string | null; file_name: string | null }>(
       "resumes",
       req.params.id,
-      candidate.id,
+      candidateId,
     );
     if (!found) throw new ApiError(404, "Resume not found");
     if (found.storage !== "local" || !found.local_path) {
@@ -413,13 +400,13 @@ function registerCrud(config: CrudConfig, route: string): void {
   // POST — create a row for the logged-in student.
   router.post(
     route,
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req: AuthRequest, res) => {
       const data = parseBody(config.schema, req.body, "Invalid ${config.label}");
-      const candidate = await ownCandidate(req as AuthRequest);
+      const candidateId = await ownCandidateId(req.user!.sub);
       if (config.maxOne) {
         const existing = await pool.query<{ count: string }>(
           `SELECT count(*) AS count FROM ${config.table} WHERE candidate_id = $1`,
-          [candidate.id],
+          [candidateId],
         );
         if (Number(existing.rows[0]?.count ?? 0) >= 1) {
           throw new ApiError(
@@ -434,7 +421,7 @@ function registerCrud(config: CrudConfig, route: string): void {
       const { rows } = await pool.query(
         `INSERT INTO ${config.table} (candidate_id, ${config.insertColumns.join(", ")})
          VALUES ($1, ${placeholders}) RETURNING *`,
-        [candidate.id, ...params],
+        [candidateId, ...params],
       );
       res.status(201).json(rows[0]);
     }),
@@ -443,11 +430,11 @@ function registerCrud(config: CrudConfig, route: string): void {
   // PUT — update only your own row.
   router.put(
     `${route}/:id`,
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req: AuthRequest, res) => {
       mustUuid(req.params.id, config.label);
       const data = parseBody(config.schema, req.body, "Invalid ${config.label}");
-      const candidate = await ownCandidate(req as AuthRequest);
-      const existing = await ownRow(config.table, req.params.id, candidate.id);
+      const candidateId = await ownCandidateId(req.user!.sub);
+      const existing = await ownRow(config.table, req.params.id, candidateId);
       if (!existing) throw new ApiError(404, `${config.label} not found`);
       const d = data as Record<string, unknown>;
       const sets = config.insertColumns.map((col, i) => `${col} = $${i + 1}`);
@@ -457,19 +444,21 @@ function registerCrud(config: CrudConfig, route: string): void {
          WHERE id = $${config.insertColumns.length + 1} RETURNING *`,
         [...config.insertParams(d), req.params.id],
       );
-      res.json(rows[0]);
+      const updated = rows[0];
+      if (!updated) throw new ApiError(404, `${config.label} not found`);
+      res.json(updated);
     }),
   );
 
   // DELETE — delete only your own row.
   router.delete(
     `${route}/:id`,
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req: AuthRequest, res) => {
       mustUuid(req.params.id, config.label);
-      const candidate = await ownCandidate(req as AuthRequest);
+      const candidateId = await ownCandidateId(req.user!.sub);
       const { rowCount } = await pool.query(
         `DELETE FROM ${config.table} WHERE id = $1 AND candidate_id = $2`,
-        [req.params.id, candidate.id],
+        [req.params.id, candidateId],
       );
       if (rowCount === 0) throw new ApiError(404, `${config.label} not found`);
       res.status(204).send();

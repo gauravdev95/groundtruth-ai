@@ -20,8 +20,8 @@ router.get(
   "/mine",
   requireAuth,
   requireRole("candidate"),
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     const me = await pool.query<{ full_name: string }>(
       "SELECT full_name FROM users WHERE id = $1",
       [user.sub],
@@ -42,8 +42,8 @@ router.get(
   "/:id",
   requireAuth,
   requireRole("candidate", "recruiter", "admin"),
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(await loadApplicationDetail(req.params.id, user.sub, user.role));
   }),
 );
@@ -59,21 +59,21 @@ router.patch(
   "/:id/status",
   requireAuth,
   requireRole("recruiter", "admin"),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const parsed = statusSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new ApiError(400, "Invalid status update");
     }
     if (
       !isValidApplicationStatus(parsed.data.status) ||
-      !(RECRUITER_STATUSES as string[]).includes(parsed.data.status)
+      !RECRUITER_STATUSES.includes(parsed.data.status)
     ) {
       throw new ApiError(
         400,
         `Invalid status — recruiters may set: ${RECRUITER_STATUSES.join(", ")}`,
       );
     }
-    const user = (req as AuthRequest).user!;
+    const user = req.user!;
     res.json(
       await updateApplicationStatus(
         req.params.id,

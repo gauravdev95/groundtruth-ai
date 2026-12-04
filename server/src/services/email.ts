@@ -131,7 +131,7 @@ export async function sendMail(options: MailOptions): Promise<void> {
       text: options.text,
       html: options.html,
     });
-  } catch (err) {
+  } catch {
     // Never log the error object here — some transports include auth
     // material in it. Callers log a short message only.
     throw new ApiError(502, "Failed to send email");

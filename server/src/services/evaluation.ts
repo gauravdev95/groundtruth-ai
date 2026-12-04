@@ -416,14 +416,19 @@ const QUALITATIVE_OPERATION = "evaluation-qualitative";
 function lastQualitativeRetryCount(): number | null {
   const log = getLlmUsageLog();
   for (let i = log.length - 1; i >= 0; i--) {
-    const entry = log[i] as unknown as
-      | { operation?: unknown; retryCount?: unknown }
-      | undefined;
+    const entry = log[i];
     if (entry?.operation === QUALITATIVE_OPERATION) {
-      return typeof entry.retryCount === "number" ? entry.retryCount : null;
+      return entry.retryCount;
     }
   }
   return null;
+}
+
+/** HTTP status carried by an error, when it carries one at all. */
+function errorStatus(err: unknown): number | null {
+  if (err instanceof ApiError) return err.status;
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : null;
 }
 
 function classifyLlmError(err: unknown): {
@@ -431,12 +436,7 @@ function classifyLlmError(err: unknown): {
   httpStatus: number | null;
   detail: string;
 } {
-  const status =
-    err instanceof ApiError
-      ? err.status
-      : typeof (err as { status?: unknown } | null)?.status === "number"
-        ? ((err as { status: number }).status as number)
-        : null;
+  const status = errorStatus(err);
   const message = err instanceof Error ? err.message : String(err);
   if (/timed out/i.test(message))
     // A timeout has no HTTP response: httpStatus stays null so the
@@ -579,18 +579,18 @@ export function computeOverallScore(scores: {
   understanding: number | null;
   testing: number | null;
 }): { overall: number; basis: OverallBasis } {
-  const qualitativePresent =
+  if (
     scores.problemSolving !== null &&
     scores.understanding !== null &&
-    scores.testing !== null;
-  if (qualitativePresent) {
+    scores.testing !== null
+  ) {
     const overall =
       Math.round(
         (scores.functional * EVALUATION_WEIGHTS.functional +
           scores.quality * EVALUATION_WEIGHTS.quality +
-          (scores.problemSolving as number) * EVALUATION_WEIGHTS.problemSolving +
-          (scores.understanding as number) * EVALUATION_WEIGHTS.understanding +
-          (scores.testing as number) * EVALUATION_WEIGHTS.testing) *
+          scores.problemSolving * EVALUATION_WEIGHTS.problemSolving +
+          scores.understanding * EVALUATION_WEIGHTS.understanding +
+          scores.testing * EVALUATION_WEIGHTS.testing) *
           100,
       ) / 100;
     return { overall, basis: "all-dimensions" };

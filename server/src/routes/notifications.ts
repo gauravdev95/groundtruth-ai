@@ -18,8 +18,8 @@ router.use(requireAuth);
 // GET /api/notifications — newest first.
 router.get(
   "/",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(await listNotifications(user.sub));
   }),
 );
@@ -27,8 +27,8 @@ router.get(
 // GET /api/notifications/unread-count — { unread: number }.
 router.get(
   "/unread-count",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json({ unread: await unreadNotificationCount(user.sub) });
   }),
 );
@@ -36,8 +36,8 @@ router.get(
 // PATCH /api/notifications/:id/read — mark one read (own rows only).
 router.patch(
   "/:id/read",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     res.json(await markNotificationRead(user.sub, req.params.id));
   }),
 );
@@ -45,8 +45,8 @@ router.patch(
 // POST /api/notifications/mark-all-read — mark everything read.
 router.post(
   "/mark-all-read",
-  asyncHandler(async (req, res) => {
-    const user = (req as AuthRequest).user!;
+  asyncHandler(async (req: AuthRequest, res) => {
+    const user = req.user!;
     const marked = await markAllNotificationsRead(user.sub);
     res.json({ marked });
   }),

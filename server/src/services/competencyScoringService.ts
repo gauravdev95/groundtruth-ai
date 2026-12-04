@@ -776,21 +776,28 @@ function scoreCompetency(
     );
   }
 
+  // Fields shared by every return below — the per-competency inputs
+  // plus the computed coverage/sources, with score/category/status
+  // filled in per branch.
+  const common: typeof base = {
+    ...base,
+    codingScore: coding,
+    interviewScore: interview,
+    evidenceScore: evidence,
+    evidenceProvided,
+    evidenceCoveragePercent: coverage,
+    interviewQuestionsScored,
+    interviewQuestionsRequired,
+    dedupedEvidenceIds: deduped,
+    sourcesPresent,
+    sourcesMissing,
+    practicalMinimumMet,
+  };
+
   // No source at all -> Not Assessed. Never a zero.
   if (sourcesPresent.length === 0) {
     return {
-      ...base,
-      codingScore: coding,
-      interviewScore: interview,
-      evidenceScore: evidence,
-      evidenceProvided,
-      evidenceCoveragePercent: coverage,
-      interviewQuestionsScored,
-      interviewQuestionsRequired,
-      dedupedEvidenceIds: deduped,
-      sourcesPresent,
-      sourcesMissing,
-      practicalMinimumMet,
+      ...common,
       score: null,
       category: null,
       categoryLabel: null,
@@ -803,18 +810,7 @@ function scoreCompetency(
   // The score is NOT computed from thin evidence.
   if (evidenceProvided < def.minEvidence) {
     return {
-      ...base,
-      codingScore: coding,
-      interviewScore: interview,
-      evidenceScore: evidence,
-      evidenceProvided,
-      evidenceCoveragePercent: coverage,
-      interviewQuestionsScored,
-      interviewQuestionsRequired,
-      dedupedEvidenceIds: deduped,
-      sourcesPresent,
-      sourcesMissing,
-      practicalMinimumMet,
+      ...common,
       score: null,
       category: null,
       categoryLabel: null,
@@ -841,18 +837,7 @@ function scoreCompetency(
     const hasNonCodingItem = evidenceIds.some((id) => !codingIds.includes(id));
     if (!hasCodingItem || !hasNonCodingItem) {
       return {
-        ...base,
-        codingScore: coding,
-        interviewScore: interview,
-        evidenceScore: evidence,
-        evidenceProvided,
-        evidenceCoveragePercent: coverage,
-        interviewQuestionsScored,
-        interviewQuestionsRequired,
-        dedupedEvidenceIds: deduped,
-        sourcesPresent,
-        sourcesMissing,
-        practicalMinimumMet,
+        ...common,
         score: null,
         category: null,
         categoryLabel: null,
@@ -901,18 +886,7 @@ function scoreCompetency(
     );
   }
   return {
-    ...base,
-    codingScore: coding,
-    interviewScore: interview,
-    evidenceScore: evidence,
-    evidenceProvided,
-    evidenceCoveragePercent: coverage,
-    interviewQuestionsScored,
-    interviewQuestionsRequired,
-    dedupedEvidenceIds: deduped,
-    sourcesPresent,
-    sourcesMissing,
-    practicalMinimumMet,
+    ...common,
     score,
     category: category.id,
     categoryLabel: category.label,
@@ -1131,11 +1105,14 @@ export function computeCompetencyProfile(
   // Insufficient Evidence / Not Assessed competency vanishes from
   // the component average with no trace unless listed here.
   const practicalMinimumFailures = competencies
-    .filter((c) => c.codingScore !== null && c.codingScore < practicalMinimum)
+    .filter(
+      (c): c is CompetencyScoreResult & { codingScore: number } =>
+        c.codingScore !== null && c.codingScore < practicalMinimum,
+    )
     .map((c) => ({
       competencyId: c.competencyId,
       competencyName: c.competencyName,
-      codingScore: c.codingScore as number,
+      codingScore: c.codingScore,
     }));
   const hiddenFailures = practicalMinimumFailures.filter(
     (f) => competencies.find((c) => c.competencyId === f.competencyId)?.score === null,

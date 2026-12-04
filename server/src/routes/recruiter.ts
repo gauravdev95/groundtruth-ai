@@ -26,8 +26,8 @@ router.use(requireAuth, requireRole("recruiter"));
 // one (see services/recruiter.ts); the client shows the empty state.
 router.get(
   "/profile",
-  asyncHandler(async (req, res) => {
-    res.json(await loadRecruiterProfile((req as AuthRequest).user!.sub));
+  asyncHandler(async (req: AuthRequest, res) => {
+    res.json(await loadRecruiterProfile(req.user!.sub));
   }),
 );
 
@@ -53,9 +53,9 @@ const profileSchema = z.object({
 // rejected, so a company can never be half-created from stray fields.
 router.put(
   "/profile",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const data = parseBody(profileSchema, req.body, "Invalid profile");
-    const userId = (req as AuthRequest).user!.sub;
+    const userId = req.user!.sub;
     const { profile, company } = await getOrCreateRecruiterForUser(userId);
 
     const companyFieldsSent =
@@ -156,8 +156,8 @@ router.put(
 // empty lists, never invented numbers.
 router.get(
   "/dashboard",
-  asyncHandler(async (req, res) => {
-    res.json(await loadRecruiterDashboard((req as AuthRequest).user!.sub));
+  asyncHandler(async (req: AuthRequest, res) => {
+    res.json(await loadRecruiterDashboard(req.user!.sub));
   }),
 );
 
@@ -167,9 +167,9 @@ router.get(
 // aggregate — never invented numbers.
 router.get(
   "/analytics",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     res.json(
-      await loadRecruiterAnalytics((req as AuthRequest).user!.sub),
+      await loadRecruiterAnalytics(req.user!.sub),
     );
   }),
 );
@@ -179,9 +179,9 @@ router.get(
 // when the matching engine has written one (null otherwise).
 router.get(
   "/applications",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     res.json(
-      await listRecruiterApplications((req as AuthRequest).user!.sub),
+      await listRecruiterApplications(req.user!.sub),
     );
   }),
 );

@@ -374,26 +374,6 @@ export interface SessionReport {
   generatedAt: string;
 }
 
-function perQuestionSeconds(): number {
-  return env.interviewPerQuestionSeconds;
-}
-
-function sessionTotalSeconds(): number {
-  return env.interviewSessionTotalSeconds;
-}
-
-function shortAnswerWords(): number {
-  return env.interviewShortAnswerWords;
-}
-
-function explainAgainPerQuestion(): number {
-  return env.interviewExplainAgainPerQuestion;
-}
-
-function explainAgainPerSession(): number {
-  return env.interviewExplainAgainPerSession;
-}
-
 function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
@@ -1185,12 +1165,12 @@ interface SessionState {
 
 const INTERVIEW_RULES = {
   questionsTotal: 7,
-  perQuestionSeconds: perQuestionSeconds(),
-  sessionTotalSeconds: sessionTotalSeconds(),
+  perQuestionSeconds: env.interviewPerQuestionSeconds,
+  sessionTotalSeconds: env.interviewSessionTotalSeconds,
   maxFollowUps: 1,
-  maxExplainAgainPerQuestion: explainAgainPerQuestion(),
-  maxExplainAgainPerSession: explainAgainPerSession(),
-  shortAnswerWords: shortAnswerWords(),
+  maxExplainAgainPerQuestion: env.interviewExplainAgainPerQuestion,
+  maxExplainAgainPerSession: env.interviewExplainAgainPerSession,
+  shortAnswerWords: env.interviewShortAnswerWords,
 };
 
 async function buildState(
@@ -1231,7 +1211,7 @@ async function buildState(
       explainAgainCount: session.explain_again_count,
       explainAgainRemaining: Math.max(
         0,
-        explainAgainPerSession() - session.explain_again_count,
+        env.interviewExplainAgainPerSession - session.explain_again_count,
       ),
     },
     currentQuestion: current
@@ -1792,7 +1772,7 @@ export async function getSessionState(opts: {
           WHERE id = $3 RETURNING *`,
         [
           now.toISOString(),
-          new Date(now.getTime() + sessionTotalSeconds() * 1000).toISOString(),
+          new Date(now.getTime() + env.interviewSessionTotalSeconds * 1000).toISOString(),
           session.id,
         ],
       );
@@ -1988,7 +1968,7 @@ export async function submitSessionAnswer(opts: {
     throw new ApiError(410, "Time for this question has expired");
   }
   const words = wordCount(answer);
-  if (words < shortAnswerWords() && !opts.confirmShort) {
+  if (words < env.interviewShortAnswerWords && !opts.confirmShort) {
     return {
       evaluation: null,
       score: null,
@@ -1996,7 +1976,7 @@ export async function submitSessionAnswer(opts: {
       shortAnswerWarning: true,
       requiresConfirmation: true,
       wordCount: words,
-      minWords: shortAnswerWords(),
+      minWords: env.interviewShortAnswerWords,
       followUp: null,
       next: null,
       allAnswered: false,
@@ -2079,7 +2059,7 @@ export async function submitSessionAnswer(opts: {
           timeSpentSeconds,
           session.current_question_shown_at,
           session.current_question_deadline_at,
-          words < shortAnswerWords(),
+          words < env.interviewShortAnswerWords,
           evaluation.provider,
           evaluation.model,
         ],
@@ -2235,10 +2215,10 @@ export async function explainAgain(opts: {
   if (!question) throw new ApiError(409, "There is no current question to explain");
   const byQuestion = (session.explain_again_by_question ?? {}) as Record<string, number>;
   const usedForQuestion = byQuestion[question.id] ?? 0;
-  if (usedForQuestion >= explainAgainPerQuestion()) {
+  if (usedForQuestion >= env.interviewExplainAgainPerQuestion) {
     throw new ApiError(409, "Explain Again has already been used for this question");
   }
-  if (session.explain_again_count >= explainAgainPerSession()) {
+  if (session.explain_again_count >= env.interviewExplainAgainPerSession) {
     throw new ApiError(409, "Explain Again budget for this session is used up");
   }
   const expectedPoints = Array.isArray(question.expected_points)
@@ -2283,8 +2263,8 @@ export async function explainAgain(opts: {
   );
   return {
     rephrasedQuestion: rephrased,
-    remainingForQuestion: explainAgainPerQuestion() - (usedForQuestion + 1),
-    remainingForSession: explainAgainPerSession() - (session.explain_again_count + 1),
+    remainingForQuestion: env.interviewExplainAgainPerQuestion - (usedForQuestion + 1),
+    remainingForSession: env.interviewExplainAgainPerSession - (session.explain_again_count + 1),
     provider,
   };
 }

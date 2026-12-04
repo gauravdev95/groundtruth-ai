@@ -88,7 +88,7 @@ async function seedOne(account: DemoAccount): Promise<"created" | "exists"> {
     console.log(`[seed:demo] ${account.email} created (${account.role}).`);
     return "created";
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
     client.release();

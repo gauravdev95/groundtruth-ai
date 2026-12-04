@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "../config/db";
-import { ApiError } from "../middleware/errorHandler";
+import { ApiError, isUniqueViolation } from "../middleware/errorHandler";
 import { getOrCreateCandidateForUser } from "./student";
 import { snapshotHash } from "./monitoring";
 import {
@@ -170,7 +170,7 @@ export async function createAssessment(opts: {
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
     if (err instanceof ApiError) throw err;
-    if ((err as { code?: string }).code === "23505") {
+    if (isUniqueViolation(err)) {
       throw new ApiError(
         409,
         "You already have an active assessment. Finish or cancel it before starting a new one.",
@@ -742,7 +742,7 @@ export async function saveFile(opts: {
   );
   const existed = prev.rows.length > 0;
   const oldContent = existed ? (prev.rows[0].content as string) : "";
-  const linesAdded = countLines(opts.content) - Math.min(countLines(oldContent), countLines(opts.content));
+  const linesAdded = Math.max(0, countLines(opts.content) - countLines(oldContent));
   const linesRemoved = Math.max(0, countLines(oldContent) - countLines(opts.content));
   await pool.query(
     `INSERT INTO assessment_files (assessment_id, path, content)

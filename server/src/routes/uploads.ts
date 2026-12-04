@@ -45,10 +45,10 @@ router.post(
   requireRole("candidate"),
   uploadRateLimit,
   upload.single("file"),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const data = parseBody(uploadBodySchema, req.body, "Invalid upload");
     if (!req.file) throw new ApiError(400, "No file uploaded");
-    const user = (req as AuthRequest).user!;
+    const user = req.user!;
     const { rows: meRows } = await pool.query<{ full_name: string }>(
       "SELECT full_name FROM users WHERE id = $1",
       [user.sub],

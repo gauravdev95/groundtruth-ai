@@ -362,7 +362,7 @@ export function parseTestOutput(output: string): ParsedTestOutput {
   const failures: string[] = [];
   // unittest: "Ran 15 tests ... OK" / "FAILED (failures=1)"
   const ran = output.match(/Ran (\d+) tests?/);
-  const ok = /OK\s*$/.test(output) || /\bOK\b/.test(output);
+  const ok = /\bOK\b/.test(output);
   const failMatch = output.match(/FAILED \(failures=(\d+)(?:, errors=(\d+))?\)/);
   // pytest: "1 failed, 14 passed" / "15 passed"
   const pytest = output.match(/(\d+) failed, (\d+) passed|(\d+) passed(?:, (\d+) failed)?/);

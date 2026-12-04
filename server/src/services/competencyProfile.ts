@@ -729,10 +729,12 @@ export async function computeCompetencyProfileForAssessment(
     const interviewScore = sources.interview?.competencyScores.get(comp.id) ?? null;
     // Evidence: verified skills / verifications / projects.
     const items = sources.evidenceByCompetency.get(comp.id) ?? [];
-    const scoredItems = items.filter((i) => i.score !== null);
+    const scoredItems = items.filter(
+      (i): i is EvidenceItem & { score: number } => i.score !== null,
+    );
     const evidenceScore =
       scoredItems.length > 0
-        ? round2(scoredItems.reduce((s, i) => s + (i.score as number), 0) / scoredItems.length)
+        ? round2(scoredItems.reduce((s, i) => s + i.score, 0) / scoredItems.length)
         : null;
     return {
       competencyId: comp.id,

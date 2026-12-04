@@ -2,6 +2,15 @@ import type { NextFunction, Request, Response } from "express";
 
 // Central error handler — registered last in src/index.ts.
 // ApiError carries an HTTP status; anything else is a 500 with no internals leaked.
+/** True when the error is a Postgres unique-constraint violation (23505). */
+export function isUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    "code" in err &&
+    (err as { code?: string }).code === "23505"
+  );
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {

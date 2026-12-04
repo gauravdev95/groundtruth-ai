@@ -206,7 +206,7 @@ export function llmConfigured(): boolean {
 function priceForModel(model: string): { input: number; output: number } | null {
   // Exact match first, then longest-prefix match so versioned model ids
   // (e.g. "gpt-4o-mini-2024-07-18") still price correctly.
-  if (MODEL_PRICES[model]) return MODEL_PRICES[model] as { input: number; output: number };
+  if (MODEL_PRICES[model]) return MODEL_PRICES[model];
   let best: { input: number; output: number } | null = null;
   let bestLen = 0;
   for (const [key, price] of Object.entries(MODEL_PRICES)) {
@@ -478,7 +478,7 @@ export async function chatCompletion(
 export function stripJsonFences(text: string): string {
   const trimmed = text.trim();
   const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return fenced ? (fenced[1] as string).trim() : trimmed;
+  return fenced?.[1]?.trim() ?? trimmed;
 }
 
 /**

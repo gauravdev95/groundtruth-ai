@@ -1,4 +1,4 @@
-import { cloudinary } from "../config/cloudinary";
+import { CLOUDINARY_FOLDERS, cloudinary } from "../config/cloudinary";
 import { ApiError } from "../middleware/errorHandler";
 import { cloudinaryConfigured } from "../config/env";
 
@@ -49,7 +49,7 @@ export function uploadEvidenceReport(
 ): Promise<UploadResult> {
   const safeTitle = title.replace(/[^a-zA-Z0-9-_]+/g, "-").slice(0, 80);
   return uploadBuffer(pdfBuffer, {
-    folder: "groundtruth/evidence-reports",
+    folder: CLOUDINARY_FOLDERS["evidence-report"],
     resourceType: "raw",
     fileName: `${candidateId}-${safeTitle}.pdf`,
   });
