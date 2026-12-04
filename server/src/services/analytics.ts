@@ -271,15 +271,19 @@ export async function loadRecruiterAnalytics(
          WHERE j.company_id = $1 GROUP BY a.job_id, a.status`,
         [company.id],
       ),
+      // Bucket by UTC day: activitySeries() builds its 30 days in UTC,
+      // and to_char() without a zone would use the database timezone
+      // (Asia/Calcutta here) — rows created after midnight IST but before
+      // midnight UTC would land on a day outside the series.
       pool.query<{ date: string; count: string }>(
-        `SELECT to_char(a.created_at, 'YYYY-MM-DD') AS date, count(*) AS count
+        `SELECT to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*) AS count
          FROM applications a JOIN jobs j ON j.id = a.job_id
          WHERE j.company_id = $1 AND a.created_at >= now() - ($2 || ' days')::interval
          GROUP BY date ORDER BY date`,
         [company.id, String(ANALYTICS_WINDOW_DAYS)],
       ),
       pool.query<{ date: string; count: string }>(
-        `SELECT to_char(m.created_at, 'YYYY-MM-DD') AS date, count(*) AS count
+        `SELECT to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*) AS count
          FROM matches m JOIN jobs j ON j.id = m.job_id
          WHERE j.company_id = $1 AND m.created_at >= now() - ($2 || ' days')::interval
          GROUP BY date ORDER BY date`,
