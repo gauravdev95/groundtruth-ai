@@ -5,9 +5,10 @@ import Link from "next/link";
 import { ArrowRight, Columns3, FileText } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
-import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
+import { ApplicationCompetencyChip } from "@/components/recruiter/CompetencyChip";
 import {
   RECRUITER_STATUS_OPTIONS,
+  applicationStatusChipClass,
   fetchRecruiterApplications,
   fetchRecruiterDashboard,
   updateApplicationStatus,
@@ -34,20 +35,6 @@ const COLUMNS: { key: string; label: string; hint: string }[] = [
   { key: "offer", label: "Offer", hint: "Applicants with an offer out." },
   { key: "rejected", label: "Rejected", hint: "Applicants you've closed out." },
 ];
-
-function statusChip(status: string): string {
-  switch (status) {
-    case "offer":
-      return "st-chip st-chip-green";
-    case "rejected":
-    case "withdrawn":
-      return "st-chip st-chip-grey";
-    case "interview":
-      return "st-chip st-chip-amber";
-    default:
-      return "st-chip st-chip-blue";
-  }
-}
 
 function PipelineContent() {
   const [apps, setApps] = useState<Application[] | null>(null);
@@ -219,13 +206,7 @@ function PipelineContent() {
                               {new Date(a.created_at).toLocaleDateString()}
                             </p>
                             <p style={{ marginTop: 8 }}>
-                              <CompetencyChip
-                                overallScore={a.competency_overall_score ?? null}
-                                category={a.competency_category ?? null}
-                                status={a.competency_status ?? null}
-                                provisionalNote={a.competency_provisional_note ?? null}
-                                provisionalCategory={a.competency_provisional_category ?? null}
-                              />
+                              <ApplicationCompetencyChip application={a} />
                             </p>
                             <div className="st-kanban-actions">
                               <select
@@ -280,7 +261,7 @@ function PipelineContent() {
             </p>
           ) : null}
           <p style={{ color: "var(--muted)", fontSize: 13, marginTop: withdrawn > 0 ? 6 : 14 }}>
-            <span className={statusChip("offer")}>offer</span> chips mark the
+            <span className={applicationStatusChipClass("offer")}>offer</span> chips mark the
             stage; a card&apos;s match score appears only when the matching
             engine has scored that candidate against the role, and the
             competency chip shows their latest computed profile — or

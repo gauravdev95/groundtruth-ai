@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, BadgeCheck, LogOut, Search } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { RequireAuth } from "@/components/auth/RequireAuth";
-import { initialsFor, roleLabel } from "@/lib/auth";
+import { firstNameOf, initialsFor, roleLabel } from "@/lib/auth";
 import { useAuth } from "@/lib/auth-context";
 
 function AccountContent() {
@@ -16,7 +16,7 @@ function AccountContent() {
 
   if (!user) return null;
 
-  const firstName = user.full_name.trim().split(/\s+/)[0] ?? "there";
+  const firstName = firstNameOf(user.full_name);
   const isStudent = user.role === "candidate";
 
   async function onLogout() {
@@ -43,8 +43,8 @@ function AccountContent() {
         Welcome back, <span className="blue">{firstName}</span>
       </h1>
       <p className="st-sub">
-        You&apos;re signed in. Your verified profile and open roles live here —
-        dashboards arrive in the next phase.
+        You&apos;re signed in. Your verified profile, dashboard and open roles
+        live here.
       </p>
 
       <div className="st-profile">
@@ -77,17 +77,17 @@ function AccountContent() {
 
       <div className="st-form" style={{ marginTop: 24 }}>
         <Link
-          href={isStudent ? "/student/dashboard" : "/jobs"}
+          href={isStudent ? "/student/dashboard" : "/recruiter/dashboard"}
           className="st-btn st-btn-blue st-btn-block"
         >
           <Search size={17} aria-hidden="true" />{" "}
-          {isStudent ? "Go to my student dashboard" : "Browse open roles"}
+          {isStudent ? "Go to my student dashboard" : "Go to my recruiter dashboard"}
           <ArrowRight size={17} aria-hidden="true" />
         </Link>
         <p className="st-hint" style={{ textAlign: "center" }}>
           {isStudent
             ? "Your student dashboard — profile completeness, applications, matches and open roles — lives there."
-            : "Your recruiter dashboard — job posting and candidate review — arrives in a later phase."}
+            : "Your recruiter dashboard — jobs, applications, pipeline and analytics — lives there."}
         </p>
       </div>
 

@@ -13,15 +13,16 @@ import {
   Pencil,
   Plus,
   Trash2,
-  X,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { StudentPageHead, StudentShell } from "@/components/student/StudentShell";
+import { Section } from "@/components/Section";
 import {
   AiMonitoringCard,
   ProfileStrengthCard,
 } from "@/components/student/ProfileStrength";
 import { useStudentProfile } from "@/components/student/useStudentProfile";
+import { ProjectSummary } from "@/components/student/ProjectSummary";
 import {
   BasicInfoForm,
   CertificateForm,
@@ -35,10 +36,7 @@ import { initialsFor } from "@/lib/auth";
 import {
   branchLabel,
   degreeLabel,
-  deleteCertificate,
-  deleteCodingProfile,
-  deleteExperience,
-  deleteProject,
+  deleteProfileItem,
   employmentTypeLabel,
   platformLabel,
   targetRoleLabel,
@@ -46,54 +44,9 @@ import {
   type CodingProfile,
   type Experience,
   type FullProfile,
+  type ProfileItemKind,
   type Project,
 } from "@/lib/student";
-
-function Section({
-  title,
-  desc,
-  icon,
-  onEdit,
-  editing,
-  children,
-  editForm,
-}: {
-  title: string;
-  desc: string;
-  icon: React.ReactNode;
-  onEdit?: () => void;
-  editing: boolean;
-  children: React.ReactNode;
-  editForm?: React.ReactNode;
-}) {
-  return (
-    <section className="st-panel" aria-label={title}>
-      <div className="st-panel-head">
-        <div>
-          <h2>{title}</h2>
-          <p className="st-panel-desc">{desc}</p>
-        </div>
-        <span style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-          <span className="st-panel-icon" aria-hidden="true">
-            {icon}
-          </span>
-          {onEdit ? (
-            <button
-              type="button"
-              className="st-icon-btn"
-              onClick={onEdit}
-              aria-label={`Edit ${title}`}
-            >
-              {editing ? <X size={15} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
-              {editing ? "Close" : "Edit"}
-            </button>
-          ) : null}
-        </span>
-      </div>
-      {editing && editForm ? editForm : children}
-    </section>
-  );
-}
 
 function EmptyList({
   text,
@@ -148,16 +101,10 @@ function ProfileContent() {
   const c = profile.candidate;
   const completeness = profile.completeness;
 
-  async function onDelete(
-    kind: "project" | "coding" | "certificate" | "experience",
-    id: string,
-  ) {
+  async function onDelete(kind: ProfileItemKind, id: string) {
     setDeleteError(null);
     try {
-      if (kind === "project") await deleteProject(id);
-      if (kind === "coding") await deleteCodingProfile(id);
-      if (kind === "certificate") await deleteCertificate(id);
-      if (kind === "experience") await deleteExperience(id);
+      await deleteProfileItem(kind, id);
       await refresh();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Could not delete.");
@@ -352,28 +299,7 @@ function ProfileContent() {
               {profile.projects.slice(0, 1).map((p) => (
                 <div className="st-list-item" key={p.id}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <h3>{p.title}</h3>
-                    <p className="st-list-meta">
-                      {p.kind === "repository" ? "Linked repository" : "Described project"}
-                      {p.role ? ` · ${p.role}` : ""}
-                      {p.started_at ? ` · ${p.started_at.slice(0, 4)}` : ""}
-                      {p.ended_at ? `–${p.ended_at.slice(0, 4)}` : ""}
-                    </p>
-                    {p.description ? <p className="st-list-meta">{p.description}</p> : null}
-                    {p.technologies.length ? (
-                      <div className="st-chip-row">
-                        {p.technologies.map((t) => (
-                          <span key={t} className="st-chip">{t}</span>
-                        ))}
-                      </div>
-                    ) : null}
-                    {p.repo_url ? (
-                      <p className="st-list-meta">
-                        <a href={p.repo_url} target="_blank" rel="noreferrer" style={{ color: "var(--blue)", fontWeight: 700 }}>
-                          {p.repo_url}
-                        </a>
-                      </p>
-                    ) : null}
+                    <ProjectSummary project={p} showDates showRepoUrl />
                     {editingProject?.id === p.id ? (
                       <div style={{ marginTop: 14 }}>
                         <ProjectForm initial={p} onSaved={refreshed} onCancel={() => setEditingProject(null)} />

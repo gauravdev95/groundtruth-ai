@@ -135,3 +135,33 @@ export function CompetencyChip({
     </span>
   );
 }
+
+/** The competency fields an application list row carries — the same five
+ *  fields on the `Application` (lib/api) and `RecruiterApplication`
+ *  (lib/recruiter) row types, so one wrapper serves both. */
+export type CompetencyRow = {
+  competency_overall_score: number | null;
+  competency_category: string | null;
+  competency_status: string | null;
+  competency_provisional_note: string | null;
+  competency_provisional_category: string | null;
+};
+
+/** The same chip for an application list row — maps the row's competency
+ *  fields to the chip props, so the three list views (dashboard, pipeline,
+ *  applications list) don't each repeat the five-prop spread. */
+export function ApplicationCompetencyChip({
+  application,
+}: {
+  application: CompetencyRow;
+}) {
+  return (
+    <CompetencyChip
+      overallScore={application.competency_overall_score ?? null}
+      category={application.competency_category ?? null}
+      status={application.competency_status ?? null}
+      provisionalNote={application.competency_provisional_note ?? null}
+      provisionalCategory={application.competency_provisional_category ?? null}
+    />
+  );
+}

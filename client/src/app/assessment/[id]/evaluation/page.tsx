@@ -12,6 +12,7 @@ import {
   InlineError,
   LoadingState,
   ScoreBar,
+  CATEGORY_WEIGHTS,
   prettyKey,
 } from "@/components/assessment/shared";
 import {
@@ -20,14 +21,6 @@ import {
   fetchEvaluation,
   type EvaluationReport,
 } from "@/lib/api";
-
-const CATEGORY_WEIGHTS: Record<string, string> = {
-  functional: "30%",
-  quality: "20%",
-  problemSolving: "20%",
-  understanding: "15%",
-  testing: "15%",
-};
 
 function EvaluationContent() {
   const params = useParams<{ id: string }>();

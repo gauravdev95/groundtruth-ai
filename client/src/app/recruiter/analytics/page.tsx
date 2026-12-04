@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, Clock, Filter, TrendingUp, Users } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { StatCard } from "@/components/StatCard";
 import {
   fetchRecruiterAnalytics,
   type RecruiterAnalytics,
@@ -40,16 +40,6 @@ const CONVERSION_ROWS: {
   { key: "reviewing_to_interview", label: "Reviewing → Interview" },
   { key: "interview_to_offer", label: "Interview → Offer" },
 ];
-
-function StatCard({ num, label, sub }: { num: string; label: string; sub: string }) {
-  return (
-    <div className="st-panel st-stat">
-      <span className="st-stat-num">{num}</span>
-      <span className="st-stat-label">{label}</span>
-      <span className="st-stat-sub">{sub}</span>
-    </div>
-  );
-}
 
 function formatDay(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, {

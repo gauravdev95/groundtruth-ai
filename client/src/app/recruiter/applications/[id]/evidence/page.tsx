@@ -16,10 +16,14 @@ import {
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { Section } from "@/components/Section";
 import { CompetencyProfileView } from "@/components/assessment/CompetencyProfile";
 import { CodingEvaluationBreakdown } from "@/components/recruiter/CodingEvaluationBreakdown";
 import { RecruiterInterviewReport } from "@/components/recruiter/RecruiterInterviewReport";
-import { fetchApplicationDetail } from "@/lib/recruiter";
+import {
+  applicationStatusChipClass,
+  fetchApplicationDetail,
+} from "@/lib/recruiter";
 import {
   ApiHttpError,
   fetchCandidateEvidenceForRecruiter,
@@ -67,20 +71,6 @@ import {
 //   safeguards (Incomplete / Insufficient Evidence / Practical
 //   Threshold Not Met) shown honestly.
 
-function statusChip(status: string): string {
-  switch (status) {
-    case "offer":
-      return "st-chip st-chip-green";
-    case "rejected":
-    case "withdrawn":
-      return "st-chip st-chip-grey";
-    case "interview":
-      return "st-chip st-chip-amber";
-    default:
-      return "st-chip st-chip-blue";
-  }
-}
-
 function VerifyChip({ state }: { state: "verified" | "checked" | "not_checked" | "flagged" | "pending" }) {
   switch (state) {
     case "verified":
@@ -109,33 +99,6 @@ function VerifyChip({ state }: { state: "verified" | "checked" | "not_checked" |
         </span>
       );
   }
-}
-
-function Section({
-  icon,
-  title,
-  desc,
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  desc?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="st-panel" aria-label={title}>
-      <div className="st-panel-head">
-        <div>
-          <h2>{title}</h2>
-          {desc ? <p className="st-panel-desc">{desc}</p> : null}
-        </div>
-        <span className="st-panel-icon" aria-hidden="true">
-          {icon}
-        </span>
-      </div>
-      {children}
-    </section>
-  );
 }
 
 function EmptyLine({ text }: { text: string }) {
@@ -253,6 +216,15 @@ function EvidenceContent({ applicationId }: { applicationId: string }) {
 
   const checkedSources = profile.verification_results.length;
 
+  // Phase F — latest assessment evidence, derived once here instead of
+  // inside an inline IIFE in the JSX below.
+  const evidenceHistory = evidence?.assessments ?? [];
+  const latestCompetencyProfile =
+    evidence?.competencyProfile ??
+    evidenceHistory.find((h) => h.competencyProfile)?.competencyProfile ??
+    null;
+  const hasInterview = evidenceHistory.some((h) => h.interviewId);
+
   return (
     <>
       <p style={{ marginBottom: 18 }}>
@@ -269,7 +241,7 @@ function EvidenceContent({ applicationId }: { applicationId: string }) {
           </>
         }
         sub={`What GroundTruth has independently checked about this candidate for ${a.job_title}. ${checkedSources === 0 ? "No verification check has run for this candidate yet — every item below says so plainly." : `${checkedSources} verification source${checkedSources === 1 ? "" : "s"} on file; anything without a check is marked “Not checked”, never presented as verified.`}`}
-        actions={<span className={statusChip(a.status)}>{a.status}</span>}
+        actions={<span className={applicationStatusChipClass(a.status)}>{a.status}</span>}
       />
 
       <div className="st-grid st-grid-2 st-section-gap">
@@ -564,90 +536,78 @@ function EvidenceContent({ applicationId }: { applicationId: string }) {
           server records; a missing piece is shown as missing, never
           invented. */}
       <div className="st-section-gap">
-        {(() => {
-          const history = evidence?.assessments ?? [];
-          const latestProfile =
-            evidence?.competencyProfile ??
-            history.find((h) => h.competencyProfile)?.competencyProfile ??
-            null;
-          const hasInterview = history.some((h) => h.interviewId);
-          return (
-            <>
-              {latestProfile ? (
-                <CompetencyProfileView profile={latestProfile} />
-              ) : (
-                <section className="st-panel" aria-label="Competency profile">
-                  <div className="st-panel-head">
-                    <div>
-                      <h2>Competency profile</h2>
-                      <p className="st-panel-desc">
-                        Overall and per-competency scores from the coding
-                        evaluation, the AI interview and verified evidence.
-                      </p>
-                    </div>
-                    <span className="st-chip st-chip-grey">Not assessed</span>
-                  </div>
-                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
-                    {evidenceError
-                      ? `Assessment evidence could not be loaded: ${evidenceError}`
-                      : "No competency profile has been computed for this candidate yet — the candidate completes the coding assessment and interview first, then the profile is computed from those real results."}
-                  </p>
-                </section>
-              )}
+        {latestCompetencyProfile ? (
+          <CompetencyProfileView profile={latestCompetencyProfile} />
+        ) : (
+          <section className="st-panel" aria-label="Competency profile">
+            <div className="st-panel-head">
+              <div>
+                <h2>Competency profile</h2>
+                <p className="st-panel-desc">
+                  Overall and per-competency scores from the coding
+                  evaluation, the AI interview and verified evidence.
+                </p>
+              </div>
+              <span className="st-chip st-chip-grey">Not assessed</span>
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+              {evidenceError
+                ? `Assessment evidence could not be loaded: ${evidenceError}`
+                : "No competency profile has been computed for this candidate yet — the candidate completes the coding assessment and interview first, then the profile is computed from those real results."}
+            </p>
+          </section>
+        )}
 
-              {interviewState === "ready" && interviewReport ? (
-                <div style={{ marginTop: 20 }}>
-                  <RecruiterInterviewReport report={interviewReport} />
-                </div>
-              ) : (
-                <section className="st-panel" style={{ marginTop: 20 }} aria-label="Interview breakdown">
-                  <div className="st-panel-head">
-                    <div>
-                      <h2>Interview breakdown</h2>
-                      <p className="st-panel-desc">
-                        The candidate&apos;s completed AI technical interview —
-                        score, per-dimension and per-competency breakdown, and
-                        per-question answers with feedback.
-                      </p>
-                    </div>
-                  </div>
-                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
-                    {interviewState === "loading"
-                      ? "Loading the interview report…"
-                      : interviewState === "not-ready"
-                        ? "The interview report is not ready yet — the candidate has not finished the interview."
-                        : interviewState === "error"
-                          ? `The interview report could not be loaded: ${interviewError ?? "unknown error"}`
-                          : !hasInterview
-                            ? "This candidate has not taken an interview yet."
-                            : "No interview report is available for this candidate yet."}
-                  </p>
-                </section>
-              )}
+        {interviewState === "ready" && interviewReport ? (
+          <div style={{ marginTop: 20 }}>
+            <RecruiterInterviewReport report={interviewReport} />
+          </div>
+        ) : (
+          <section className="st-panel" style={{ marginTop: 20 }} aria-label="Interview breakdown">
+            <div className="st-panel-head">
+              <div>
+                <h2>Interview breakdown</h2>
+                <p className="st-panel-desc">
+                  The candidate&apos;s completed AI technical interview —
+                  score, per-dimension and per-competency breakdown, and
+                  per-question answers with feedback.
+                </p>
+              </div>
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+              {interviewState === "loading"
+                ? "Loading the interview report…"
+                : interviewState === "not-ready"
+                  ? "The interview report is not ready yet — the candidate has not finished the interview."
+                  : interviewState === "error"
+                    ? `The interview report could not be loaded: ${interviewError ?? "unknown error"}`
+                    : !hasInterview
+                      ? "This candidate has not taken an interview yet."
+                      : "No interview report is available for this candidate yet."}
+            </p>
+          </section>
+        )}
 
-              {monitoring?.evaluation ? (
-                <div style={{ marginTop: 20 }}>
-                  <CodingEvaluationBreakdown evaluation={monitoring.evaluation} />
-                </div>
-              ) : (
-                <section className="st-panel" style={{ marginTop: 20 }} aria-label="Coding evaluation breakdown">
-                  <div className="st-panel-head">
-                    <div>
-                      <h2>Coding evaluation — practical task</h2>
-                      <p className="st-panel-desc">
-                        The coding-task evaluation for the latest assessment:
-                        overall score plus the five dimensions.
-                      </p>
-                    </div>
-                  </div>
-                  <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
-                    No coding evaluation exists for the latest assessment yet.
-                  </p>
-                </section>
-              )}
-            </>
-          );
-        })()}
+        {monitoring?.evaluation ? (
+          <div style={{ marginTop: 20 }}>
+            <CodingEvaluationBreakdown evaluation={monitoring.evaluation} />
+          </div>
+        ) : (
+          <section className="st-panel" style={{ marginTop: 20 }} aria-label="Coding evaluation breakdown">
+            <div className="st-panel-head">
+              <div>
+                <h2>Coding evaluation — practical task</h2>
+                <p className="st-panel-desc">
+                  The coding-task evaluation for the latest assessment:
+                  overall score plus the five dimensions.
+                </p>
+              </div>
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: 14, marginTop: 12 }}>
+              No coding evaluation exists for the latest assessment yet.
+            </p>
+          </section>
+        )}
       </div>
 
       <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 20 }}>

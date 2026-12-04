@@ -177,6 +177,18 @@ export function prettyKey(key: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** Evaluation category weights shown next to category scores
+ *  (functional 30 / quality 20 / problem solving 20 / understanding 15 /
+ *  testing 15) — one definition for the candidate evaluation page and the
+ *  recruiter coding-evaluation breakdown. */
+export const CATEGORY_WEIGHTS: Record<string, string> = {
+  functional: "30%",
+  quality: "20%",
+  problemSolving: "20%",
+  understanding: "15%",
+  testing: "15%",
+};
+
 /** Interview question-category labels ("A · Project understanding", …).
  *  Shared by the candidate interview report and RecruiterInterviewReport. */
 export const CATEGORY_LABELS: Record<string, string> = {

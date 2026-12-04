@@ -227,6 +227,23 @@ export const RECRUITER_STATUS_OPTIONS: {
   { value: "rejected", label: "Rejected" },
 ];
 
+/** Chip class for an application status — offer green, interview amber,
+ *  rejected/withdrawn grey, everything else blue. Shared by the pipeline,
+ *  the applications list and the evidence page. */
+export function applicationStatusChipClass(status: string): string {
+  switch (status) {
+    case "offer":
+      return "st-chip st-chip-green";
+    case "rejected":
+    case "withdrawn":
+      return "st-chip st-chip-grey";
+    case "interview":
+      return "st-chip st-chip-amber";
+    default:
+      return "st-chip st-chip-blue";
+  }
+}
+
 /** Move an application through the pipeline. */
 export function updateApplicationStatus(
   id: string,

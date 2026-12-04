@@ -6,23 +6,12 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Users } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
-import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
-import { fetchRecruiterApplications } from "@/lib/recruiter";
+import { ApplicationCompetencyChip } from "@/components/recruiter/CompetencyChip";
+import {
+  applicationStatusChipClass,
+  fetchRecruiterApplications,
+} from "@/lib/recruiter";
 import { formatMatchScore, type Application } from "@/lib/api";
-
-function statusChip(status: string): string {
-  switch (status) {
-    case "offer":
-      return "st-chip st-chip-green";
-    case "rejected":
-    case "withdrawn":
-      return "st-chip st-chip-grey";
-    case "interview":
-      return "st-chip st-chip-amber";
-    default:
-      return "st-chip st-chip-blue";
-  }
-}
 
 function ApplicationsContent() {
   const searchParams = useSearchParams();
@@ -179,16 +168,10 @@ function ApplicationsContent() {
                       </td>
                       <td>{score ?? "No score yet"}</td>
                       <td>
-                        <CompetencyChip
-                          overallScore={a.competency_overall_score ?? null}
-                          category={a.competency_category ?? null}
-                          status={a.competency_status ?? null}
-                          provisionalNote={a.competency_provisional_note ?? null}
-                          provisionalCategory={a.competency_provisional_category ?? null}
-                        />
+                        <ApplicationCompetencyChip application={a} />
                       </td>
                       <td>
-                        <span className={statusChip(a.status)}>{a.status}</span>
+                        <span className={applicationStatusChipClass(a.status)}>{a.status}</span>
                       </td>
                       <td>{new Date(a.created_at).toLocaleDateString()}</td>
                     </tr>

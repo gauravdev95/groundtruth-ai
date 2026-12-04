@@ -14,7 +14,6 @@ import {
 } from "@/components/assessment/shared";
 import {
   analyzeProfileStrength,
-  fetchProfileRecommendations,
   fetchProfileStrength,
   formatDateTime,
   type ProfileAnalysisRow,
@@ -179,8 +178,6 @@ function ProfileStrengthContent() {
 
   useEffect(() => {
     load();
-    // Also fetch the recommendations endpoint once so a stale row is caught.
-    fetchProfileRecommendations().catch(() => undefined);
   }, [load]);
 
   async function onRun() {

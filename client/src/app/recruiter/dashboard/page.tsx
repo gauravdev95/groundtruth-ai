@@ -15,32 +15,16 @@ import {
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
-import { CompetencyChip } from "@/components/recruiter/CompetencyChip";
+import { ApplicationCompetencyChip } from "@/components/recruiter/CompetencyChip";
+import { CompanyDetails } from "@/components/recruiter/CompanyDetails";
+import { StatCard } from "@/components/StatCard";
 import { useAuth } from "@/lib/auth-context";
+import { firstNameOf } from "@/lib/auth";
 import {
-  companySizeLabel,
   fetchRecruiterDashboard,
   type RecruiterDashboardData,
 } from "@/lib/recruiter";
 import { formatMatchScore } from "@/lib/api";
-
-function StatCard({
-  num,
-  label,
-  sub,
-}: {
-  num: string;
-  label: string;
-  sub: string;
-}) {
-  return (
-    <div className="st-panel st-stat">
-      <span className="st-stat-num">{num}</span>
-      <span className="st-stat-label">{label}</span>
-      <span className="st-stat-sub">{sub}</span>
-    </div>
-  );
-}
 
 function DashboardContent() {
   const { user } = useAuth();
@@ -79,7 +63,7 @@ function DashboardContent() {
   const { profile, counts, jobs, applications } = data;
   const company = profile.company;
   const completeness = profile.completeness;
-  const firstName = (user?.full_name ?? "").trim().split(/\s+/)[0] ?? "there";
+  const firstName = firstNameOf(user?.full_name ?? "");
   const done = completeness.percent === 100;
 
   return (
@@ -126,40 +110,7 @@ function DashboardContent() {
             </span>
           </div>
           {company ? (
-            <div className="st-kv">
-              <div className="st-kv-row">
-                <span>Company</span>
-                <strong>{company.name}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Website</span>
-                <strong>
-                  {company.website ? (
-                    <a href={company.website} target="_blank" rel="noopener noreferrer">
-                      {company.website.replace(/^https?:\/\//, "")}
-                    </a>
-                  ) : (
-                    "—"
-                  )}
-                </strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Industry</span>
-                <strong>{company.industry ?? "—"}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Size</span>
-                <strong>{companySizeLabel(company.size)}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Location</span>
-                <strong>{company.location ?? "—"}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>About</span>
-                <strong>{company.description ?? "—"}</strong>
-              </div>
-            </div>
+            <CompanyDetails company={company} />
           ) : (
             <div className="st-empty-inline">
               <span className="st-empty-icon" aria-hidden="true">
@@ -315,13 +266,7 @@ function DashboardContent() {
                   </td>
                   <td>{formatMatchScore(a.match_score) ?? "No score yet"}</td>
                   <td>
-                    <CompetencyChip
-                      overallScore={a.competency_overall_score ?? null}
-                      category={a.competency_category ?? null}
-                      status={a.competency_status ?? null}
-                      provisionalNote={a.competency_provisional_note ?? null}
-                      provisionalCategory={a.competency_provisional_category ?? null}
-                    />
+                    <ApplicationCompetencyChip application={a} />
                   </td>
                   <td>
                     <span className="st-chip st-chip-blue">{a.status}</span>

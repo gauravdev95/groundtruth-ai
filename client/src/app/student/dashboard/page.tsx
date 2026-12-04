@@ -16,30 +16,14 @@ import {
   AiMonitoringCard,
   ProfileStrengthCard,
 } from "@/components/student/ProfileStrength";
+import { StatCard } from "@/components/StatCard";
 import { useAuth } from "@/lib/auth-context";
+import { firstNameOf } from "@/lib/auth";
 import { formatMatchScore } from "@/lib/api";
 import {
   fetchDashboard,
   type DashboardData,
 } from "@/lib/student";
-
-function StatCard({
-  num,
-  label,
-  sub,
-}: {
-  num: string;
-  label: string;
-  sub: string;
-}) {
-  return (
-    <div className="st-panel st-stat">
-      <span className="st-stat-num">{num}</span>
-      <span className="st-stat-label">{label}</span>
-      <span className="st-stat-sub">{sub}</span>
-    </div>
-  );
-}
 
 function DashboardContent() {
   const { user } = useAuth();
@@ -78,7 +62,7 @@ function DashboardContent() {
   const { profile, counts, applications, matches, open_jobs } = data;
   const c = profile.candidate;
   const completeness = profile.completeness;
-  const firstName = (user?.full_name ?? c.full_name).trim().split(/\s+/)[0] ?? "there";
+  const firstName = firstNameOf(user?.full_name ?? c.full_name);
   const done = completeness.percent === 100;
 
   return (

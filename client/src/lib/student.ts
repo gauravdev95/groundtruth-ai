@@ -421,6 +421,24 @@ export function deleteExperience(id: string): Promise<void> {
   });
 }
 
+export type ProfileItemKind =
+  | "project"
+  | "coding"
+  | "certificate"
+  | "experience";
+
+/** Delete one profile item by kind — the shared handler for the
+ *  onboarding stages and the profile page. */
+export function deleteProfileItem(
+  kind: ProfileItemKind,
+  id: string,
+): Promise<void> {
+  if (kind === "project") return deleteProject(id);
+  if (kind === "coding") return deleteCodingProfile(id);
+  if (kind === "certificate") return deleteCertificate(id);
+  return deleteExperience(id);
+}
+
 // ── Onboarding stages (seven stages + Profile Complete) ───────────────
 // GitHub was removed as a stage: it is a plain optional text field on the
 // profile page only, with no verification. The single project is the

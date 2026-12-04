@@ -6,16 +6,15 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
-  Pencil,
   UserRound,
-  X,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { RecruiterPageHead, RecruiterShell } from "@/components/recruiter/RecruiterShell";
+import { Section } from "@/components/Section";
+import { CompanyDetails } from "@/components/recruiter/CompanyDetails";
 import { initialsFor } from "@/lib/auth";
 import {
   COMPANY_SIZE_OPTIONS,
-  companySizeLabel,
   fetchRecruiterProfile,
   updateRecruiterProfile,
   type CompanySize,
@@ -59,52 +58,6 @@ function Field({
       {children}
       {hint ? <span className="st-hint">{hint}</span> : null}
     </label>
-  );
-}
-
-function Section({
-  title,
-  desc,
-  icon,
-  onEdit,
-  editing,
-  children,
-  editForm,
-}: {
-  title: string;
-  desc: string;
-  icon: React.ReactNode;
-  onEdit?: () => void;
-  editing: boolean;
-  children: React.ReactNode;
-  editForm?: React.ReactNode;
-}) {
-  return (
-    <section className="st-panel" aria-label={title}>
-      <div className="st-panel-head">
-        <div>
-          <h2>{title}</h2>
-          <p className="st-panel-desc">{desc}</p>
-        </div>
-        <span style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-          <span className="st-panel-icon" aria-hidden="true">
-            {icon}
-          </span>
-          {onEdit ? (
-            <button
-              type="button"
-              className="st-icon-btn"
-              onClick={onEdit}
-              aria-label={`Edit ${title}`}
-            >
-              {editing ? <X size={15} aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />}
-              {editing ? "Close" : "Edit"}
-            </button>
-          ) : null}
-        </span>
-      </div>
-      {editing && editForm ? editForm : children}
-    </section>
   );
 }
 
@@ -447,40 +400,7 @@ function ProfileContent() {
           }
         >
           {company ? (
-            <div className="st-kv">
-              <div className="st-kv-row">
-                <span>Company name</span>
-                <strong>{company.name}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Website</span>
-                <strong>
-                  {company.website ? (
-                    <a href={company.website} target="_blank" rel="noopener noreferrer">
-                      {company.website.replace(/^https?:\/\//, "")}
-                    </a>
-                  ) : (
-                    "—"
-                  )}
-                </strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Industry</span>
-                <strong>{company.industry ?? "—"}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Size</span>
-                <strong>{companySizeLabel(company.size)}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>Location</span>
-                <strong>{company.location ?? "—"}</strong>
-              </div>
-              <div className="st-kv-row">
-                <span>About</span>
-                <strong>{company.description ?? "—"}</strong>
-              </div>
-            </div>
+            <CompanyDetails company={company} />
           ) : (
             <div className="st-empty-inline">
               <span className="st-empty-icon" aria-hidden="true">

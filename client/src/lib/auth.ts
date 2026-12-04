@@ -64,6 +64,12 @@ export function initialsFor(name: string): string {
     .join("");
 }
 
+/** First name for greetings, e.g. "Gaurav Yadav" → "Gaurav". Falls back
+ *  to "there" for an empty name. */
+export function firstNameOf(fullName: string): string {
+  return fullName.trim().split(/\s+/).filter(Boolean)[0] ?? "there";
+}
+
 async function authRequest<T>(
   path: string,
   init: RequestInit & { token?: string | null } = {},

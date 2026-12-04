@@ -1,6 +1,6 @@
 "use client";
 
-import { ScoreBar, prettyKey } from "@/components/assessment/shared";
+import { CATEGORY_WEIGHTS, ScoreBar, prettyKey } from "@/components/assessment/shared";
 import type { EvaluationReport } from "@/lib/api";
 
 // Phase F — recruiter coding evaluation breakdown. The practical-task
@@ -11,14 +11,6 @@ import type { EvaluationReport } from "@/lib/api";
 // comes only from executed tests; the qualitative method (live LLM vs
 // deterministic heuristic) is labelled honestly. Nothing here is a
 // hiring decision; recruiters decide.
-
-const CATEGORY_WEIGHTS: Record<string, string> = {
-  functional: "30%",
-  quality: "20%",
-  problemSolving: "20%",
-  understanding: "15%",
-  testing: "15%",
-};
 
 export function CodingEvaluationBreakdown({ evaluation }: { evaluation: EvaluationReport }) {
   const categoryKeys = Object.keys(evaluation.categoryScores);

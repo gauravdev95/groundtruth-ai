@@ -10,6 +10,7 @@ import {
   ErrorState,
   LoadingState,
   ScoreBar,
+  prettyKey,
 } from "@/components/assessment/shared";
 import {
   fetchVerifiedProfile,
@@ -142,7 +143,7 @@ function VerifiedContent() {
                     .map(([k, v]) => (
                       <ScoreBar
                         key={k}
-                        label={k.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                        label={prettyKey(k)}
                         score={v as number}
                       />
                     ))}

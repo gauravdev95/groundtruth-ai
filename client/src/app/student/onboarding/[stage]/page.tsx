@@ -12,6 +12,7 @@ import {
   StageNav,
 } from "@/components/student/OnboardingShell";
 import { useStudentProfile } from "@/components/student/useStudentProfile";
+import { ProjectSummary } from "@/components/student/ProjectSummary";
 import {
   AiMonitoringCard,
   ProfileStrengthCard,
@@ -25,16 +26,14 @@ import {
 } from "@/components/student/ProfileForms";
 import {
   completeOnboarding,
-  deleteCertificate,
-  deleteCodingProfile,
-  deleteExperience,
-  deleteProject,
+  deleteProfileItem,
   employmentTypeLabel,
   nextStage,
   platformLabel,
   previousStage,
   stageBySlug,
   stagePath,
+  type ProfileItemKind,
 } from "@/lib/student";
 
 const STAGE_META: Record<string, { eyebrow: string; title: React.ReactNode; sub: string }> = {
@@ -135,16 +134,10 @@ function StageContent({ slug }: { slug: string }) {
   );
   const next = nextStage(stage);
 
-  async function onDelete(
-    kind: "project" | "coding" | "certificate" | "experience",
-    id: string,
-  ) {
+  async function onDelete(kind: ProfileItemKind, id: string) {
     setFormError(null);
     try {
-      if (kind === "project") await deleteProject(id);
-      if (kind === "coding") await deleteCodingProfile(id);
-      if (kind === "certificate") await deleteCertificate(id);
-      if (kind === "experience") await deleteExperience(id);
+      await deleteProfileItem(kind, id);
       await refresh();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Could not delete.");
@@ -202,23 +195,7 @@ function StageContent({ slug }: { slug: string }) {
               <h3 style={{ fontSize: 15, marginBottom: 10 }}>Your selected project</h3>
               <div className="st-list">
                 <div className="st-list-item">
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <h3>{profile.projects[0]?.title}</h3>
-                    <p className="st-list-meta">
-                      {profile.projects[0]?.kind === "repository" ? "Linked repository" : "Described project"}
-                      {profile.projects[0]?.role ? ` · ${profile.projects[0]?.role}` : ""}
-                    </p>
-                    {profile.projects[0]?.description ? (
-                      <p className="st-list-meta">{profile.projects[0]?.description}</p>
-                    ) : null}
-                    {profile.projects[0]?.technologies.length ? (
-                      <div className="st-chip-row">
-                        {profile.projects[0]?.technologies.map((t) => (
-                          <span key={t} className="st-chip">{t}</span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
+                  <ProjectSummary project={profile.projects[0]} />
                 </div>
               </div>
             </div>
@@ -280,26 +257,12 @@ function StageContent({ slug }: { slug: string }) {
               <div>
                 <div className="st-list">
                   <div className="st-list-item" key={profile.projects[0]?.id}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <h3>{profile.projects[0]?.title}</h3>
-                      <p className="st-list-meta">
-                        {profile.projects[0]?.kind === "repository" ? "Linked repository" : "Described project"}
-                        {profile.projects[0]?.role ? ` · ${profile.projects[0]?.role}` : ""}
-                      </p>
-                      {profile.projects[0]?.description ? <p className="st-list-meta">{profile.projects[0]?.description}</p> : null}
-                      {profile.projects[0]?.technologies.length ? (
-                        <div className="st-chip-row">
-                          {profile.projects[0]?.technologies.map((t) => (
-                            <span key={t} className="st-chip">{t}</span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
+                    <ProjectSummary project={profile.projects[0]} />
                     <div className="st-list-actions">
                       <button type="button" className="st-icon-btn" onClick={() => setEditingProject(true)}>
                         <Pencil size={15} aria-hidden="true" /> Edit
                       </button>
-                      <button type="button" className="st-icon-btn danger" onClick={() => void onDelete("project", profile.projects[0]?.id as string)}>
+                      <button type="button" className="st-icon-btn danger" onClick={() => void onDelete("project", profile.projects[0].id)}>
                         <Trash2 size={15} aria-hidden="true" /> Replace
                       </button>
                     </div>
@@ -492,7 +455,7 @@ function ReviewSummary({ profile }: { profile: import("@/lib/student").FullProfi
     },
     {
       label: "Your project",
-      value: profile.projects.length ? profile.projects[0]?.title as string : "None added",
+      value: profile.projects[0]?.title ?? "None added",
       done: profile.completeness.sections.projects.done,
     },
     {

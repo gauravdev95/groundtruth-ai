@@ -275,14 +275,6 @@ export interface ProfileAnalysisRow {
   created_at: string;
 }
 
-export interface ProfileRecommendations {
-  recommendations: StrengthRecommendation[];
-  missing: string[];
-  weak_areas: string[];
-  suggested_skills: string[];
-  created_at: string;
-}
-
 export interface VerifiedSkill {
   skill: string;
   evidence: Record<string, unknown>;
@@ -561,10 +553,6 @@ export function analyzeProfileStrength(): Promise<StrengthReport> {
 
 export function fetchProfileStrength(): Promise<ProfileAnalysisRow> {
   return authedRequest<ProfileAnalysisRow>("/api/assessments/profile/strength");
-}
-
-export function fetchProfileRecommendations(): Promise<ProfileRecommendations> {
-  return authedRequest<ProfileRecommendations>("/api/assessments/profile/recommendations");
 }
 
 export function fetchVerifiedProfile(): Promise<VerifiedProfile> {
