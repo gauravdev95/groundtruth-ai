@@ -28,6 +28,7 @@ import {
   answerAssistant,
   assistantChatSchema,
 } from "../services/assistant";
+import { listUpcomingInterviews } from "../services/interviews";
 import { llmConfigured } from "../services/llm";
 
 const router = Router();
@@ -319,6 +320,17 @@ router.post(
     const candidateId = await ownCandidateId(req.user!.sub);
     const result = await answerAssistant(candidateId, body.messages, body.jobId);
     res.json({ ...result, aiAvailable: true });
+  }),
+);
+
+// ── Upcoming interviews (Phase 8) ──────────────────────────────────────────
+// GET /api/student/interviews — the student's own scheduled AI interviews
+// (read-only). Empty when none are scheduled — never invented.
+router.get(
+  "/interviews",
+  asyncHandler(async (req: AuthRequest, res) => {
+    const candidateId = await ownCandidateId(req.user!.sub);
+    res.json(await listUpcomingInterviews(candidateId));
   }),
 );
 

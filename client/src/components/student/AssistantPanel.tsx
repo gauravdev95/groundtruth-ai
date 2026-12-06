@@ -288,6 +288,20 @@ export function AssistantPanel() {
     [chat, sending],
   );
 
+  // Opened from the Skill Roadmap ("Ask the Assistant for a learning
+  // plan") — opens the chat and sends the question as a real message.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const prompt = (e as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (!prompt) return;
+      setOpen(true);
+      setView("chat");
+      sendMessage(prompt);
+    };
+    window.addEventListener("gt:assistant-ask", handler);
+    return () => window.removeEventListener("gt:assistant-ask", handler);
+  }, [sendMessage]);
+
   async function openJobPicker() {
     setJobPickerOpen(true);
     if (pickerJobs === null) {

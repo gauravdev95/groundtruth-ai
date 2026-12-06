@@ -399,3 +399,34 @@
 @media (max-width: 640px) {
   .gt-tracker-step-label { font-size: 11px; }
 }
+
+/* ── Career Insights + Skill Roadmap (Phase 8) ── */
+.gt-insight-summary { background: var(--gt-bg); border: 1px solid #ececf3; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.65; color: var(--gt-ink); margin: 14px 0; }
+.gt-insight-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.gt-insight-card { background: #fff; border: 1px solid #e9e9f2; border-radius: 16px; box-shadow: var(--gt-shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.gt-insight-card h3 { font-size: 15.5px; font-weight: 800; color: var(--gt-ink); line-height: 1.4; }
+.gt-insight-card p { font-size: 13.5px; line-height: 1.65; color: var(--gt-slate); }
+.gt-insight-card p strong { color: var(--gt-ink); }
+.gt-priority { font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; }
+.gt-priority.high, .gt-priority.action { background: #fdecec; color: var(--gt-red); }
+.gt-priority.medium { background: #fff4e0; color: var(--gt-amber); }
+.gt-priority.low, .gt-priority.info { background: #f4f5fa; color: var(--gt-slate); }
+.gt-done-box { margin-top: 16px; background: #f0fdf4; border: 1px solid #bfe8cd; border-radius: 14px; padding: 16px 18px; }
+.gt-done-box h3 { font-size: 14.5px; font-weight: 800; color: var(--gt-ink); margin-bottom: 8px; }
+.gt-done-box ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gt-done-box li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--gt-ink); }
+.gt-done-box li svg { color: var(--gt-green); flex-shrink: 0; }
+.gt-upcoming { margin-top: 16px; }
+.gt-upcoming h3 { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 800; color: var(--gt-ink); margin-bottom: 8px; }
+.gt-upcoming ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gt-upcoming li { background: #fff; border: 1px solid #e9e9f2; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.6; color: var(--gt-slate); }
+.gt-upcoming li strong { color: var(--gt-ink); }
+.gt-upcoming li a { color: var(--gt-blue); font-weight: 700; }
+.gt-roadmap-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.gt-roadmap-card { background: #fff; border: 1px solid #e9e9f2; border-radius: 16px; box-shadow: var(--gt-shadow); padding: 18px 20px; display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.gt-roadmap-card h3 { font-size: 16px; font-weight: 800; color: var(--gt-ink); }
+.gt-roadmap-card p { font-size: 13.5px; line-height: 1.6; color: var(--gt-slate); margin-top: 4px; max-width: 560px; }
+.gt-roadmap-meta { font-weight: 600; }
+@media (max-width: 900px) {
+  .gt-insight-list { grid-template-columns: 1fr; }
+}

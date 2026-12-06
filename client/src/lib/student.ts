@@ -361,6 +361,24 @@ export function chatWithAssistant(
   );
 }
 
+// ── Upcoming interviews (Phase 8) ──────────────────────────────────────────
+
+export interface StudentInterview {
+  id: string;
+  status: string;
+  scheduled_at: string | null;
+  created_at: string;
+  assessment_id: string | null;
+  assessment_status: string | null;
+  job_id: string | null;
+  job_title: string | null;
+  company_name: string | null;
+}
+
+export function fetchStudentInterviews(): Promise<StudentInterview[]> {
+  return studentRequest<StudentInterview[]>("/api/student/interviews");
+}
+
 export async function uploadResume(
   file: File,
 ): Promise<{ resume: Resume | null; storage: string; resume_parsing: string }> {

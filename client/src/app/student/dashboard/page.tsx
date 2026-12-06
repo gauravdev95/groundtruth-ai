@@ -19,6 +19,7 @@ import { SkillVerificationCenter } from "@/components/student/SkillVerificationC
 import { CareerReportModal } from "@/components/student/CareerReportModal";
 import { RecommendedJobs } from "@/components/student/RecommendedJobs";
 import { ApplicationTracker } from "@/components/student/ApplicationTracker";
+import { CareerInsights } from "@/components/student/CareerInsights";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
 import { fetchMyApplications, type Application } from "@/lib/api";
@@ -243,6 +244,8 @@ function DashboardContent() {
         onToggleSave={toggleSave}
         onApplied={handleApplied}
       />
+
+      <CareerInsights profile={profile} openJobs={open_jobs} />
     </>
   );
 }
