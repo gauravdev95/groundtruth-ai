@@ -332,6 +332,35 @@ export function unsaveJob(jobId: string): Promise<{ removed: boolean }> {
   );
 }
 
+// ── AI Profile Assistant (Phase 6) ─────────────────────────────────────────
+
+export interface AssistantMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export function fetchAssistantStatus(): Promise<{ aiAvailable: boolean }> {
+  return studentRequest<{ aiAvailable: boolean }>(
+    "/api/student/assistant/status",
+  );
+}
+
+export function chatWithAssistant(
+  messages: AssistantMessage[],
+  jobId?: string,
+): Promise<{ reply: string; model: string; aiAvailable: boolean }> {
+  return studentRequest<{ reply: string; model: string; aiAvailable: boolean }>(
+    "/api/student/assistant/chat",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        messages,
+        ...(jobId ? { jobId } : {}),
+      }),
+    },
+  );
+}
+
 export async function uploadResume(
   file: File,
 ): Promise<{ resume: Resume | null; storage: string; resume_parsing: string }> {

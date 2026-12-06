@@ -24,6 +24,11 @@ import {
   saveJob,
   unsaveJob,
 } from "../services/savedJobs";
+import {
+  answerAssistant,
+  assistantChatSchema,
+} from "../services/assistant";
+import { llmConfigured } from "../services/llm";
 
 const router = Router();
 
@@ -292,6 +297,28 @@ router.delete(
     const candidateId = await ownCandidateId(req.user!.sub);
     await unsaveJob(candidateId, req.params.jobId);
     res.json({ removed: true });
+  }),
+);
+
+// ── AI Profile Assistant (Phase 6) ────────────────────────────────────────
+// GET /api/student/assistant/status — is the live assistant available?
+// POST /api/student/assistant/chat — answer from the real profile +
+// dashboard + verified skills only. Returns 503 with aiAvailable:false
+// when the LLM is not configured (never a mock reply).
+router.get(
+  "/assistant/status",
+  asyncHandler(async (_req: AuthRequest, res) => {
+    res.json({ aiAvailable: llmConfigured() });
+  }),
+);
+
+router.post(
+  "/assistant/chat",
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = parseBody(assistantChatSchema, req.body, "Invalid chat request");
+    const candidateId = await ownCandidateId(req.user!.sub);
+    const result = await answerAssistant(candidateId, body.messages, body.jobId);
+    res.json({ ...result, aiAvailable: true });
   }),
 );
 

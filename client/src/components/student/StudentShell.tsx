@@ -20,6 +20,7 @@ import {
   type ShellMenu,
   type ShellSidebarItem,
 } from "@/components/AppShell";
+import { AssistantPanel } from "@/components/student/AssistantPanel";
 
 export { PageHead as StudentPageHead } from "@/components/AppShell";
 
@@ -74,14 +75,19 @@ const STUDENT_MENU: ShellMenu = {
  */
 export function StudentShell({ children }: { children: ReactNode }) {
   return (
-    <AppShell
-      wrapperClass="st-student"
-      links={STUDENT_LINKS}
-      menu={STUDENT_MENU}
-      sidebar={STUDENT_SIDEBAR}
-      onOpenAssistant={openAssistant}
-    >
-      {children}
-    </AppShell>
+    <>
+      <AppShell
+        wrapperClass="st-student"
+        links={STUDENT_LINKS}
+        menu={STUDENT_MENU}
+        sidebar={STUDENT_SIDEBAR}
+        onOpenAssistant={openAssistant}
+      >
+        {children}
+      </AppShell>
+      {/* Phase 6: the assistant lives in the student shell so the sidebar
+          action and the floating button work on every student page. */}
+      <AssistantPanel />
+    </>
   );
 }
