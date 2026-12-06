@@ -356,23 +356,28 @@ function letters(text: string, start: number) {
 
 const QUOTES = [
   {
-    t: "“GroundTruth gave us real proof behind every candidate. Instead of trusting resumes, we shortlist on verified GitHub work, coding records and interview scores. Within the first quarter, our shortlist quality improved measurably.”",
-    r: "Head of Talent",
-    c: "B2B Technology Company",
+    t: "“Students prove skills with real work — a public repository check, a coding challenge with hidden tests, and an AI interview drawn from their own code.”",
+    r: "For Students",
+    c: "Verified profiles",
   },
   {
-    t: "“We stopped debating inflated resumes. Every skill on a GroundTruth profile is backed by evidence we can open and check, so our interview rounds start from facts, not claims.”",
-    r: "VP of Engineering Hiring",
-    c: "SaaS Company",
+    t: "“Recruiters shortlist on one competency score — coding 50%, interview 30%, evidence 20% — with the full evidence open behind every number.”",
+    r: "For Recruiters",
+    c: "One score, full proof",
   },
   {
-    t: "“The AI interview changed our screening. Questions come from the candidate's own verified repositories, and the same match score is shown to both sides — candidates trust it, and so do we.”",
-    r: "Director of Recruiting",
-    c: "FinTech Company",
+    t: "“Nothing here is typed or self-reported. Every skill on a profile traces back to a repository, a test result, or an interview answer.”",
+    r: "For Hiring Teams",
+    c: "Proof over claims",
   },
 ];
 
 const FAQS = [
+  {
+    icon: "✓",
+    q: "How does verification actually work?",
+    a: "Four steps. First, a public GitHub repository assessment. Second, a coding challenge scored on executed visible and hidden tests. Third, an AI interview with questions drawn from the candidate's own code. Fourth, one competency profile — coding 50%, interview 30%, evidence 20% — marked provisional until the evidence is complete, then verified.",
+  },
   {
     icon: "⬡",
     q: "Does GroundTruth replace our ATS?",
@@ -386,7 +391,7 @@ const FAQS = [
   {
     icon: "◎",
     q: "Is GroundTruth just a resume screener?",
-    a: "It's the opposite. Resumes are claims. GroundTruth checks every claim against third-party evidence, runs a code-grounded AI interview, and shows the identical match score to candidate and recruiter.",
+    a: "It's the opposite. Resumes are claims. GroundTruth checks every claim against third-party evidence, runs a coding challenge with hidden tests and a code-grounded AI interview, and shows the identical competency score to candidate and recruiter.",
   },
   {
     icon: "👥",
@@ -622,22 +627,22 @@ export default function Home() {
         <div className="ghost ghost-right" aria-hidden="true">
           <div className="ghost-perf">
             <div className="gp-head"><span>Evidence Check</span><span className="gp-live"><b>●</b> GitHub Verified</span></div>
-            <div className="gp-row">128 claims · last 1 week</div>
+            <div className="gp-row">Repo · Challenge · Interview</div>
             <span className="gp-badge">VERIFIED</span>
           </div>
         </div>
-        <p className="hero-sub">Every skill backed by real evidence — GitHub,<br />coding records &amp; a code-grounded AI interview.</p>
+        <p className="hero-sub">Every skill backed by real evidence — GitHub repos, a coding challenge<br />with hidden tests &amp; a code-grounded AI interview.</p>
         <div className="hero-cta">
           <a className="btn btn-blue" href="/auth/signup">Get Started</a>
           <a className="btn btn-ghost" href="#dashboard">Watch Demo <span className="play">▶</span></a>
         </div>
-        <div className="faint-nums"><span data-count="5298">5,298</span><span data-count="9371">9,371</span></div>
+        <div className="faint-nums"><span data-count="7">7</span><span data-count="5">5</span></div>
       </div>
 
       <div className="hero-bottom">
         <div className="stat"><strong><i>▥</i><span data-count="100" data-suffix="%">100%</span></strong><span>Evidence-Backed Skills</span></div>
         <div className="logos"><span>GitHub</span><span>◆ LeetCode</span><span>Codeforces</span></div>
-        <div className="stat"><strong><i>👥</i><span data-count="60" data-suffix=".0">60.0</span></strong><span>Match Threshold</span></div>
+        <div className="stat"><strong><i>👥</i><span data-count="3">3</span></strong><span>Verification Steps</span></div>
       </div>
     </header>
 
@@ -647,7 +652,7 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Verification Intelligence</div>
           <h2>Where Evidence<br />Meets <span className="blue">Intelligence</span></h2>
-          <p>Every claim is checked against real third-party evidence — GitHub contributions, coding-platform records and certificates — and scored the same way for candidates and recruiters.</p>
+          <p>Every candidate is verified the same way — a public GitHub repository check, a coding challenge scored on visible and hidden tests, and an AI interview drawn from their own code — then one competency score both sides can see.</p>
         </div>
 
         <div className="dash reveal reveal-scale" id="dashCard">
@@ -693,7 +698,7 @@ export default function Home() {
                 <div className="panel">
                   <h4>✦ AI Suggestions</h4>
                   <div className="sugg" style={{ animationDelay: ".55s" }}><i>⬡</i><div><b>Prioritize verified React candidate</b><span>Strong GitHub evidence across 4 verified repositories.</span></div></div>
-                  <div className="sugg" style={{ animationDelay: ".72s" }}><i>↗</i><div><b>Shortlist top-matched candidates</b><span>5 candidates above the 60.0 match threshold this week.</span></div></div>
+                  <div className="sugg" style={{ animationDelay: ".72s" }}><i>↗</i><div><b>Shortlist top-matched candidates</b><span>5 candidates with verified competency profiles this week.</span></div></div>
                   <div className="sugg" style={{ animationDelay: ".89s" }}><i>◎</i><div><b>Invite candidate to AI interview</b><span>Profile interview unlocks discoverability and matching.</span></div></div>
                 </div>
               </div>
@@ -709,11 +714,11 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Platform Capabilities</div>
           <h2>Verification Built for<br />Modern Hiring Teams</h2>
-          <p>GroundTruth unifies evidence from GitHub, coding platforms, certificates and AI interviews to deliver verified skills, trusted scores, and two-way matching.</p>
+          <p>GroundTruth unifies evidence from GitHub repositories, coding challenges and AI interviews to deliver verified skills, one competency score, and two-way matching.</p>
         </div>
 
         <div className="big-card reveal reveal-scale">
-          <div><h3>Unified Evidence Layer</h3><p>Aggregate GitHub contributions, coding records, certificates and interview answers into one evidence layer — eliminating inflated resumes and unverifiable claims.</p></div>
+          <div><h3>Unified Evidence Layer</h3><p>Aggregate GitHub repositories, coding-challenge results and interview answers into one evidence layer — eliminating inflated resumes and unverifiable claims.</p></div>
           <div className="hub">
             <div className="hub-icon" style={{ left: "16%", top: "16%" }}>✉</div>
             <div className="hub-icon" style={{ right: "16%", top: "16%" }}>📣</div>
@@ -740,17 +745,17 @@ export default function Home() {
               <p style={{ textAlign: "center", color: "var(--muted)", fontWeight: "700", fontSize: "11px" }}>AI INTERVIEW SCORE</p>
               <div className="big-num"><span data-count="87.4" data-decimal="1">87.4</span></div>
               <p style={{ textAlign: "center", color: "#16A36A", fontWeight: "700", fontSize: "11px", marginTop: "4px" }}>Scored on a 5-dimension rubric</p>
-              <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "11px", marginTop: "14px" }}>Technical 30% · Code 25% · Solving 20%</p>
+              <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "11px", marginTop: "14px" }}>Technical 30% · Depth 25% · Relevance 15%</p>
             </div>
             <h3>Code-Grounded AI Interviews</h3>
           </article>
           <article className="cap reveal d2">
             <div className="cap-preview">
               <p style={{ fontWeight: "700", fontSize: "11px" }}>✦ The same score, shown to both sides.</p>
-              <p style={{ fontWeight: "800", marginTop: "12px" }}>Rank Fusion <span style={{ color: "#16A36A", fontSize: "11px" }}>LIVE</span></p>
-              <div style={{ display: "flex", justifyContent: "space-around", marginTop: "16px", textAlign: "center" }}><div><b style={{ color: "#16A36A" }}>0.40</b><br /><small style={{ color: "var(--muted)" }}>Semantic</small></div><div><b>0.25</b><br /><small style={{ color: "var(--muted)" }}>Evidence</small></div><div><b style={{ color: "#16A36A" }}>0.15</b><br /><small style={{ color: "var(--muted)" }}>Interview</small></div></div>
+              <p style={{ fontWeight: "800", marginTop: "12px" }}>Competency Score <span style={{ color: "#16A36A", fontSize: "11px" }}>LIVE</span></p>
+              <div style={{ display: "flex", justifyContent: "space-around", marginTop: "16px", textAlign: "center" }}><div><b style={{ color: "#16A36A" }}>0.50</b><br /><small style={{ color: "var(--muted)" }}>Coding</small></div><div><b>0.30</b><br /><small style={{ color: "var(--muted)" }}>Interview</small></div><div><b style={{ color: "#16A36A" }}>0.20</b><br /><small style={{ color: "var(--muted)" }}>Evidence</small></div></div>
             </div>
-            <h3>Two-Way Rank-Fusion Matching</h3>
+            <h3>Competency-Based Matching</h3>
           </article>
         </div>
       </div>
@@ -780,13 +785,13 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Integrations</div>
           <h2>Works With Your<br />Hiring Stack</h2>
-          <p>Connects to your existing code, coding and hiring<br />tools — no migration required.</p>
+          <p>GitHub, coding platforms and email plug in directly —<br />no migration required.</p>
         </div>
         <div className="logo-grid reveal">
           <div className="logo-tile" style={{ "--n": "0" } as CSSProperties} title="GitHub"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19" fill="#24292F"/><text x="24" y="29.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="11" fontWeight="800" fill="#fff">&lt;/&gt;</text></svg></div>
           <div className="logo-tile" style={{ "--n": "1" } as CSSProperties} title="LeetCode"><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="9" fill="#FFA116"/><text x="24" y="30.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="15" fontWeight="800" fill="#fff">LC</text></svg></div>
           <div className="logo-tile" style={{ "--n": "2" } as CSSProperties} title="Codeforces"><svg viewBox="0 0 48 48"><rect x="8" y="24" width="8" height="16" rx="2" fill="#F44336"/><rect x="20" y="16" width="8" height="24" rx="2" fill="#2196F3"/><rect x="32" y="8" width="8" height="32" rx="2" fill="#FFC107"/></svg></div>
-          <div className="logo-tile" style={{ "--n": "3" } as CSSProperties} title="Google Gemini"><svg viewBox="0 0 48 48"><defs><linearGradient id="gmG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4796E3"/><stop offset=".5" stopColor="#9177C7"/><stop offset="1" stopColor="#D96570"/></linearGradient></defs><path d="M24 5c1.2 9.5 4.8 14.8 19 19-14.2 4.2-17.8 9.5-19 19-1.2-9.5-4.8-14.8-19-19C19.2 19.8 22.8 14.5 24 5z" fill="url(#gmG)"/></svg></div>
+          <div className="logo-tile" style={{ "--n": "3" } as CSSProperties} title="OpenAI"><svg viewBox="0 0 48 48"><defs><linearGradient id="gmG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4796E3"/><stop offset=".5" stopColor="#9177C7"/><stop offset="1" stopColor="#D96570"/></linearGradient></defs><path d="M24 5c1.2 9.5 4.8 14.8 19 19-14.2 4.2-17.8 9.5-19 19-1.2-9.5-4.8-14.8-19-19C19.2 19.8 22.8 14.5 24 5z" fill="url(#gmG)"/></svg></div>
           <div className="logo-tile" style={{ "--n": "4" } as CSSProperties} title="PostgreSQL"><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="9" fill="#336791"/><text x="24" y="30.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="14" fontWeight="800" fill="#fff">Pg</text></svg></div>
           <div className="logo-tile" style={{ "--n": "5" } as CSSProperties} title="Redis"><svg viewBox="0 0 48 48"><path d="M24 6 42 16 24 26 6 16Z" fill="#D82C20"/><path d="M10 23.5 24 30.5l14-7V32L24 39 10 32Z" fill="#A41E11"/><circle cx="31.5" cy="16" r="2.4" fill="#fff"/></svg></div>
           <div className="logo-tile" style={{ "--n": "6" } as CSSProperties} title="Docker"><svg viewBox="0 0 48 48"><g fill="#2496ED"><rect x="8" y="20" width="8" height="8" rx="1.5"/><rect x="18" y="20" width="8" height="8" rx="1.5"/><rect x="28" y="20" width="8" height="8" rx="1.5"/><rect x="18" y="10" width="8" height="8" rx="1.5"/><rect x="28" y="10" width="8" height="8" rx="1.5"/></g><path d="M6 32h36c-1 6-5 9.5-11 9.5H17C11 41.5 7 38 6 32z" fill="#2496ED" opacity=".5"/></svg></div>
@@ -830,11 +835,11 @@ export default function Home() {
       <div className="wrap">
         <div className="testi">
           <div className="reveal reveal-left">
-            <div className="eyebrow">Testimonials</div>
-            <h2>Trusted by<br />Hiring Teams</h2>
+            <div className="eyebrow">Why GroundTruth</div>
+            <h2>Proof Over<br />Claims</h2>
             <div className="testi-stats">
-              <div><strong><span data-count="42">42</span>%</strong><span>Faster Shortlisting Cycle</span></div>
-              <div><strong><span data-count="3.1" data-decimal="1">3.1</span>x</strong><span>Match Quality Improvement</span></div>
+              <div><strong><span data-count="3">3</span></strong><span>Verification Steps</span></div>
+              <div><strong><span data-count="7">7</span></strong><span>Interview Questions per Candidate</span></div>
             </div>
           </div>
           <div className="quote-card reveal reveal-right d1">
