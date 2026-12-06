@@ -18,7 +18,24 @@
   --card: #fff;
   --radius: 22px;
   --shadow: 0 18px 50px rgba(30, 43, 218, 0.08), 0 2px 10px rgba(8, 8, 10, 0.04);
+  /* Premium dashboard tokens (master prompt, Phase 2). The existing
+     --blue2 stays for the auth/home components; dashboard surfaces use
+     these so the new palette never leaks into the landing page. */
+  --gt-blue: #394bff;
+  --gt-purple: #7655f5;
+  --gt-bg: #f7f7ff;
+  --gt-ink: #111827;
+  --gt-slate: #687087;
+  --gt-green: #16a34a;
+  --gt-amber: #d97706;
+  --gt-red: #dc2626;
+  --gt-shadow: 0 1px 2px rgba(17, 24, 39, 0.05), 0 8px 24px rgba(17, 24, 39, 0.06);
 }
+
+/* Premium dashboard scope: very light lavender page background for the
+   student area only. The recruiter shell and auth pages keep their own
+   backgrounds. */
+.st-student { background: var(--gt-bg); }
 
 /* Tokens are also on :root so the guard's loading/empty states (rendered
    outside .st-auth) pick them up. The layout/background below stays scoped
@@ -114,6 +131,32 @@
 .st-nav-icon-btn { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #4b5563; position: relative; }
 .st-nav-icon-btn:hover { background: #f4f5fa; color: var(--ink); }
 .st-nav-dot { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff; }
+
+/* ── Top-nav global search (student shell) ── */
+.st-nav-search { display: flex; align-items: center; gap: 8px; background: #f4f5fa; border: 1px solid #ececf3; border-radius: 10px; padding: 0 12px; height: 38px; width: 220px; min-width: 0; flex-shrink: 1; color: var(--muted); }
+.st-nav-search:focus-within { border-color: var(--blue2); box-shadow: 0 0 0 3px rgba(47, 75, 255, 0.12); }
+.st-nav-search input { border: 0; background: none; outline: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); flex: 1; min-width: 0; padding: 0; }
+.st-nav-search input::placeholder { color: var(--muted2); }
+
+/* ── App sidebar (student shell) ── */
+/* Sticky top nav for the shell so the bar and the sidebar stay visible
+   while the dashboard scrolls. Scoped to the student shell; the recruiter
+   shell and auth pages keep the non-sticky nav. */
+.st-student .st-nav-wrap { position: sticky; top: 0; z-index: 40; }
+.st-body { display: flex; align-items: stretch; position: relative; z-index: 2; }
+.st-sidebar { width: 248px; flex-shrink: 0; position: sticky; top: 58px; height: calc(100vh - 58px); height: calc(100dvh - 58px); overflow-y: auto; background: #fff; border-right: 1px solid #ececf3; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+.st-sidebar-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 10px; color: #4b5563; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.st-sidebar-item:hover { background: #f4f5fa; color: var(--ink); }
+.st-sidebar-item.st-link { background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+.st-sidebar-item svg { flex-shrink: 0; }
+.st-sidebar-toggle { margin-top: auto; display: flex; align-items: center; gap: 11px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: #4b5563; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; text-align: left; }
+.st-sidebar-toggle:hover { background: #f4f5fa; color: var(--ink); }
+.st-body-collapsed .st-sidebar { width: 68px; padding: 16px 10px; }
+.st-body-collapsed .st-sidebar-label { display: none; }
+.st-body-collapsed .st-sidebar-item, .st-body-collapsed .st-sidebar-toggle { justify-content: center; padding: 10px 0; }
+.st-nav-hamburger { display: none; }
+.st-sidebar-backdrop { display: none; }
+.st-sidebar-close { display: none; }
 
 /* ── Layout + card ── */
 .st-main { position: relative; z-index: 2; max-width: 1180px; margin: 0 auto; padding: 56px 22px 80px; display: flex; flex-direction: column; align-items: center; }
@@ -268,6 +311,15 @@
   .st-nav { padding: 6px 6px 6px 14px; gap: 8px; }
   .st-student .st-nav, .st-recruiter .st-nav { padding: 8px 14px; }
   .st-logo-badge { display: none; }
+  .st-nav-search { display: none; }
+  .st-nav-hamburger { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: #4b5563; cursor: pointer; flex-shrink: 0; }
+  .st-nav-hamburger:hover { background: #f4f5fa; color: var(--ink); }
+  .st-sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 70; height: 100vh; height: 100dvh; width: 264px; transform: translateX(-105%); transition: transform 0.25s ease; box-shadow: 0 24px 60px rgba(8, 8, 10, 0.2); }
+  .st-sidebar.st-mobile-open { transform: none; }
+  .st-sidebar-backdrop { display: block; position: fixed; inset: 0; background: rgba(8, 8, 10, 0.4); z-index: 60; border: 0; padding: 0; cursor: pointer; }
+  .st-sidebar-close { display: inline-grid; place-items: center; align-self: flex-end; width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; color: #4b5563; cursor: pointer; margin-bottom: 6px; }
+  .st-sidebar-close:hover { background: #f4f5fa; color: var(--ink); }
+  .st-sidebar-toggle { display: none; }
   .st-logo { font-size: 18px; }
   .st-nav-side { font-size: 13px; }
   .st-nav-side .st-nav-label { display: none; }

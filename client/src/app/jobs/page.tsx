@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowRight, Briefcase, MapPin, Search } from "lucide-react";
 import { JobsNav } from "./JobsNav";
 import {
@@ -62,11 +63,39 @@ function JobCard({ job }: { job: Job }) {
 }
 
 export default function JobsPage() {
+  return (
+    <>
+      <JobsNav />
+      <Suspense
+        fallback={
+          <main className="st-page">
+            <div className="st-loading" role="status" aria-label="Loading">
+              <span className="st-spinner" aria-hidden="true" />
+              <p>Loading open roles…</p>
+            </div>
+          </main>
+        }
+      >
+        <JobsPageContent />
+      </Suspense>
+    </>
+  );
+}
+
+function JobsPageContent() {
+  const searchParams = useSearchParams();
+  // Prefilled from the top-nav global search (?search=…) and kept in
+  // sync when the param changes (e.g. searching again from /jobs).
+  const searchParam = searchParams.get("search") ?? "";
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(searchParam);
   const [type, setType] = useState<string>("all");
   const [place, setPlace] = useState("");
+
+  useEffect(() => {
+    setQuery(searchParam);
+  }, [searchParam]);
 
   useEffect(() => {
     fetchJobs()
@@ -93,8 +122,6 @@ export default function JobsPage() {
   }, [jobs, query, type, place]);
 
   return (
-    <>
-      <JobsNav />
       <main className="st-page">
         <div className="st-page-head">
           <div>
@@ -222,6 +249,5 @@ export default function JobsPage() {
           </>
         )}
       </main>
-    </>
   );
 }

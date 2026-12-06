@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Bell,
   Briefcase,
@@ -16,8 +16,13 @@ import {
   CircleHelp,
   LayoutDashboard,
   LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
   Settings,
   User,
+  X,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -36,6 +41,16 @@ export interface ShellLink {
   countBadge?: "messages";
 }
 
+/** One sidebar entry. A link entry navigates; an `assistant` entry opens
+ * the AI assistant panel (via `onOpenAssistant`). */
+export interface ShellSidebarItem {
+  href?: string;
+  label: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  action?: "assistant";
+}
+
 /** Destinations of the avatar account menu. */
 export interface ShellMenu {
   profileHref: string;
@@ -48,11 +63,17 @@ export function AppShell({
   wrapperClass,
   links,
   menu,
+  sidebar,
+  onOpenAssistant,
   children,
 }: {
   wrapperClass: string;
   links: ShellLink[];
   menu: ShellMenu;
+  /** Sidebar entries; when omitted the shell is top-nav only. */
+  sidebar?: ShellSidebarItem[];
+  /** Called when the sidebar's AI Assistant entry is clicked. */
+  onOpenAssistant?: () => void;
   children: ReactNode;
 }) {
   const { user, logout } = useAuth();
@@ -61,12 +82,37 @@ export function AppShell({
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [collapsed, setCollapsed] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.localStorage.getItem("gt-sidebar-collapsed") === "1",
+  );
 
   async function onLogout() {
     setBusy(true);
     await logout();
     router.replace("/auth/login");
   }
+
+  function onSearchSubmit(e: FormEvent) {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    router.push(q ? `/jobs?search=${encodeURIComponent(q)}` : "/jobs");
+  }
+
+  // Persist the collapsed sidebar (desktop icon rail).
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "gt-sidebar-collapsed",
+        collapsed ? "1" : "0",
+      );
+    } catch {
+      // Private mode etc. — collapsing still works for the session.
+    }
+  }, [collapsed]);
 
   // Close the account menu on an outside click or Escape.
   useEffect(() => {
@@ -87,9 +133,11 @@ export function AppShell({
     };
   }, [menuOpen]);
 
-  // Close the menu when the route changes (e.g. after clicking an item).
+  // Close the menu and the mobile drawer when the route changes (e.g.
+  // after clicking an item).
   useEffect(() => {
     setMenuOpen(false);
+    setMobileOpen(false);
   }, [pathname]);
 
   // Live badge counts for the nav: unread messages (summed over threads)
@@ -142,6 +190,17 @@ export function AppShell({
       <span className="st-blob st-blob-b" aria-hidden="true" />
       <div className="st-nav-wrap">
         <nav className="st-nav" aria-label="Main">
+          {sidebar ? (
+            <button
+              type="button"
+              className="st-nav-hamburger"
+              aria-label="Open menu"
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen((v) => !v)}
+            >
+              <Menu size={20} aria-hidden="true" />
+            </button>
+          ) : null}
           <Link href="/" className="st-logo">
             <span className="st-logo-mark" aria-hidden="true">
               <Zap size={16} strokeWidth={2.75} fill="currentColor" />
@@ -171,6 +230,22 @@ export function AppShell({
               </Link>
             ))}
           </div>
+          {sidebar ? (
+            <form
+              className="st-nav-search"
+              role="search"
+              onSubmit={onSearchSubmit}
+            >
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="Search jobs, companies…"
+                aria-label="Search jobs"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </form>
+          ) : null}
           {user ? (
             <div className="st-nav-actions">
               <Link
@@ -244,7 +319,90 @@ export function AppShell({
           ) : null}
         </nav>
       </div>
-      <main className="st-page">{children}</main>
+      {sidebar ? (
+        <div className={`st-body ${collapsed ? "st-body-collapsed" : ""}`}>
+          <aside
+            className={`st-sidebar ${mobileOpen ? "st-mobile-open" : ""}`}
+            aria-label="Sections"
+          >
+            <button
+              type="button"
+              className="st-sidebar-close"
+              aria-label="Close menu"
+              onClick={() => setMobileOpen(false)}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+            <nav aria-label="Sections">
+              {sidebar.map((item) => {
+                const active = item.href
+                  ? linkClass(item.href, item.exact)
+                  : undefined;
+                const cls = ["st-sidebar-item", active]
+                  .filter(Boolean)
+                  .join(" ");
+                const inner = (
+                  <>
+                    <item.icon size={18} aria-hidden="true" />
+                    <span className="st-sidebar-label">{item.label}</span>
+                  </>
+                );
+                if (item.action === "assistant") {
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className={cls}
+                      onClick={() => {
+                        setMobileOpen(false);
+                        onOpenAssistant?.();
+                      }}
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href as string}
+                    className={cls}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    {inner}
+                  </Link>
+                );
+              })}
+            </nav>
+            <button
+              type="button"
+              className="st-sidebar-toggle"
+              onClick={() => setCollapsed((v) => !v)}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {collapsed ? (
+                <PanelLeftOpen size={18} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={18} aria-hidden="true" />
+              )}
+              <span className="st-sidebar-label">
+                {collapsed ? "Expand" : "Collapse"}
+              </span>
+            </button>
+          </aside>
+          {mobileOpen ? (
+            <button
+              type="button"
+              className="st-sidebar-backdrop"
+              aria-label="Close menu"
+              onClick={() => setMobileOpen(false)}
+            />
+          ) : null}
+          <main className="st-page">{children}</main>
+        </div>
+      ) : (
+        <main className="st-page">{children}</main>
+      )}
     </div>
   );
 }
