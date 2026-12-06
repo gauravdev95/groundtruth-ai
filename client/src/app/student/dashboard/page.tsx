@@ -7,21 +7,24 @@ import {
   Briefcase,
   FileText,
   Search,
+  Sparkles,
   Target,
-  UserRound,
+  UserCheck,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
-import { StudentPageHead, StudentShell } from "@/components/student/StudentShell";
+import { StudentShell } from "@/components/student/StudentShell";
 import {
   AiMonitoringCard,
   ProfileStrengthCard,
 } from "@/components/student/ProfileStrength";
-import { StatCard } from "@/components/StatCard";
+import { CareerReportModal } from "@/components/student/CareerReportModal";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
 import { formatMatchScore } from "@/lib/api";
 import {
   fetchDashboard,
+  firstIncompleteStage,
+  stagePath,
   type DashboardData,
 } from "@/lib/student";
 
@@ -30,6 +33,7 @@ function DashboardContent() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     fetchDashboard()
@@ -64,30 +68,98 @@ function DashboardContent() {
   const completeness = profile.completeness;
   const firstName = firstNameOf(user?.full_name ?? c.full_name);
   const done = completeness.percent === 100;
+  const improveStage = firstIncompleteStage(profile);
+
+  const stats = [
+    {
+      icon: UserCheck,
+      tone: "blue",
+      num: `${completeness.percent}%`,
+      label: "Profile complete",
+      sub: done
+        ? "Every section filled in."
+        : `${completeness.missing.length} section${completeness.missing.length === 1 ? "" : "s"} still to fill.`,
+      href: "/student/profile",
+      link: "View profile",
+    },
+    {
+      icon: Briefcase,
+      tone: "purple",
+      num: String(counts.applications),
+      label: "Total applications",
+      sub: "Roles you have applied to.",
+      href: "#applications",
+      link: "View applications",
+    },
+    {
+      icon: Sparkles,
+      tone: "green",
+      num: String(counts.matches),
+      label: "AI job matches",
+      sub: "Roles matched to your profile.",
+      href: "#recommended",
+      link: "See matches",
+    },
+    {
+      icon: Search,
+      tone: "amber",
+      num: String(counts.open_jobs),
+      label: "Available open roles",
+      sub: "Live on the platform right now.",
+      href: "/jobs",
+      link: "Browse roles",
+    },
+  ];
 
   return (
     <>
-      <StudentPageHead
-        eyebrow="Student dashboard"
-        title={
-          <>
-            Hi {firstName} — here&apos;s <span className="blue">where you stand.</span>
-          </>
-        }
-        sub="Real numbers from your profile, applications and matches. Nothing here is a placeholder — an empty section means there is nothing in the database yet."
-        actions={
-          <Link href="/student/profile" className="st-btn st-btn-outline">
-            <UserRound size={16} aria-hidden="true" /> View profile
+      <header className="gt-head">
+        <div>
+          <p className="gt-eyebrow">Student dashboard</p>
+          <h1>
+            Hi {firstName} —{" "}
+            <span className="blue">here&apos;s your career progress.</span>
+          </h1>
+          <p className="gt-head-sub">
+            Your profile, applications and matches — with AI-matched roles
+            picked for you. Nothing here is a placeholder: an empty section
+            means there is nothing in the database yet.
+          </p>
+        </div>
+        <div className="gt-head-actions">
+          <button
+            type="button"
+            className="st-btn st-btn-blue"
+            onClick={() => setReportOpen(true)}
+          >
+            <Sparkles size={16} aria-hidden="true" /> AI Career Report
+          </button>
+          <Link
+            href={stagePath(improveStage)}
+            className="st-btn st-btn-outline"
+          >
+            Improve My Profile <ArrowRight size={15} aria-hidden="true" />
           </Link>
-        }
-      />
+        </div>
+      </header>
 
-      <div className="st-grid st-grid-4">
-        <StatCard num={`${completeness.percent}%`} label="Profile complete" sub={done ? "Every section filled in." : `${completeness.missing.length} section${completeness.missing.length === 1 ? "" : "s"} still to fill.`} />
-        <StatCard num={String(counts.applications)} label="Applications" sub="Roles you have applied to." />
-        <StatCard num={String(counts.matches)} label="Matches" sub="Roles matched to your profile." />
-        <StatCard num={String(counts.open_jobs)} label="Open roles" sub="Live on the platform right now." />
+      <div className="gt-stats">
+        {stats.map((s) => (
+          <Link key={s.label} href={s.href} className="gt-stat">
+            <span className={`gt-stat-icon ${s.tone}`} aria-hidden="true">
+              <s.icon size={20} />
+            </span>
+            <span className="gt-stat-num">{s.num}</span>
+            <span className="gt-stat-label">{s.label}</span>
+            <span className="gt-stat-sub">{s.sub}</span>
+            <span className="gt-stat-link">
+              {s.link} <ArrowRight size={14} aria-hidden="true" />
+            </span>
+          </Link>
+        ))}
       </div>
+
+      <CareerReportModal open={reportOpen} onClose={() => setReportOpen(false)} />
 
       <div className="st-grid st-grid-2 st-section-gap">
         {/* Profile strength (real server score + what to improve) */}
