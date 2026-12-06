@@ -1,17 +1,32 @@
 import type { ReactNode } from "react";
+import {
+  Briefcase,
+  FileText,
+  Home,
+  ListChecks,
+  MessageCircle,
+  Plus,
+  TrendingUp,
+  User,
+} from "lucide-react";
 import { AppShell, type ShellLink, type ShellMenu } from "@/components/AppShell";
 
 export { PageHead as RecruiterPageHead } from "@/components/AppShell";
 
 const RECRUITER_LINKS: ShellLink[] = [
-  { href: "/recruiter/dashboard", label: "Dashboard", exact: true },
-  { href: "/recruiter/jobs/new", label: "Post a job" },
-  { href: "/recruiter/applications", label: "Applications" },
-  { href: "/recruiter/messages", label: "Messages" },
-  { href: "/recruiter/pipeline", label: "Pipeline" },
-  { href: "/recruiter/analytics", label: "Analytics" },
-  { href: "/recruiter/profile", label: "Profile" },
-  { href: "/jobs", label: "Jobs" },
+  { href: "/recruiter/dashboard", label: "Dashboard", exact: true, icon: Home },
+  { href: "/recruiter/jobs/new", label: "Post a job", icon: Plus },
+  { href: "/recruiter/applications", label: "Applications", icon: FileText },
+  {
+    href: "/recruiter/messages",
+    label: "Messages",
+    icon: MessageCircle,
+    countBadge: "messages",
+  },
+  { href: "/recruiter/pipeline", label: "Pipeline", icon: ListChecks },
+  { href: "/recruiter/analytics", label: "Analytics", icon: TrendingUp },
+  { href: "/recruiter/profile", label: "Profile", icon: User },
+  { href: "/jobs", label: "Jobs", icon: Briefcase },
 ];
 
 // Avatar menu: Settings opens the account page, the account-management hub.

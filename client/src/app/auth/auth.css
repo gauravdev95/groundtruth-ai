@@ -79,8 +79,9 @@
    an absolutely-positioned dropdown inside it. Out here the avatar stays
    pinned right while the links scroll, and the menu overlays the page. */
 .st-menu-wrap { position: relative; flex-shrink: 0; }
-.st-avatar-btn { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.st-avatar-btn { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .st-avatar-btn:focus-visible { outline: 2px solid var(--blue2); outline-offset: 2px; }
+.st-avatar-chev { color: #6b7280; flex-shrink: 0; }
 .st-menu-wrap .st-avatar { width: 40px; height: 40px; font-size: 14px; }
 .st-menu { position: absolute; right: 0; top: calc(100% + 10px); z-index: 60; width: 232px; background: #fff; border: 1px solid #e9e9f2; border-radius: 16px; box-shadow: 0 24px 60px rgba(8, 8, 10, 0.14); padding: 8px; }
 .st-menu-head { padding: 10px 12px 12px; border-bottom: 1px solid #f1f1f6; margin-bottom: 6px; }
@@ -93,6 +94,26 @@
 .st-menu-item:hover svg { color: var(--blue); }
 .st-menu-div { height: 1px; background: #f1f1f6; margin: 6px 4px; }
 .st-menu-logout:disabled { opacity: 0.6; cursor: default; }
+
+/* ── App-shell nav design (student + recruiter) ── */
+/* Full-width bar with icon links, a blue pill for the active link, bell /
+   help icon buttons and the avatar + chevron. Scoped to the shells so the
+   logged-out auth pages keep the floating card nav. */
+.st-student .st-nav-wrap, .st-recruiter .st-nav-wrap { padding: 0; }
+.st-student .st-nav, .st-recruiter .st-nav {
+  max-width: none; border: 0; border-bottom: 1px solid #ececf3; border-radius: 0;
+  box-shadow: none; background: #fff; backdrop-filter: none; padding: 10px 28px;
+}
+.st-logo-badge { font-size: 12px; font-weight: 700; color: #4b5563; background: #f1f2f6; border-radius: 999px; padding: 4px 10px; }
+.st-student .st-nav-side, .st-recruiter .st-nav-side { gap: 4px; }
+.st-nav-link { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px; color: #4b5563; font-size: 14px; font-weight: 600; position: relative; }
+.st-nav-link:hover { background: #f4f5fa; color: var(--ink); }
+.st-student .st-nav-link.st-link, .st-recruiter .st-nav-link.st-link { background: var(--blue2); color: #fff; font-weight: 700; }
+.st-nav-badge { position: absolute; top: 1px; right: 1px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--blue2); color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px #fff; }
+.st-nav-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.st-nav-icon-btn { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #4b5563; position: relative; }
+.st-nav-icon-btn:hover { background: #f4f5fa; color: var(--ink); }
+.st-nav-dot { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff; }
 
 /* ── Layout + card ── */
 .st-main { position: relative; z-index: 2; max-width: 1180px; margin: 0 auto; padding: 56px 22px 80px; display: flex; flex-direction: column; align-items: center; }
@@ -245,6 +266,8 @@
 @media (max-width: 860px) {
   .st-nav-wrap { padding: 10px 12px 0; }
   .st-nav { padding: 6px 6px 6px 14px; gap: 8px; }
+  .st-student .st-nav, .st-recruiter .st-nav { padding: 8px 14px; }
+  .st-logo-badge { display: none; }
   .st-logo { font-size: 18px; }
   .st-nav-side { font-size: 13px; }
   .st-nav-side .st-nav-label { display: none; }

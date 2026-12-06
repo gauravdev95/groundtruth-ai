@@ -1,14 +1,20 @@
 import type { ReactNode } from "react";
+import { Briefcase, Home, Layers, MessageCircle, User } from "lucide-react";
 import { AppShell, type ShellLink, type ShellMenu } from "@/components/AppShell";
 
 export { PageHead as StudentPageHead } from "@/components/AppShell";
 
 const STUDENT_LINKS: ShellLink[] = [
-  { href: "/student/dashboard", label: "Dashboard", exact: true },
-  { href: "/student/profile", label: "Profile" },
-  { href: "/assessment", label: "Assessments" },
-  { href: "/student/messages", label: "Messages" },
-  { href: "/jobs", label: "Jobs" },
+  { href: "/student/dashboard", label: "Dashboard", exact: true, icon: Home },
+  { href: "/student/profile", label: "Profile", icon: User },
+  { href: "/assessment", label: "Assessments", icon: Layers },
+  {
+    href: "/student/messages",
+    label: "Messages",
+    icon: MessageCircle,
+    countBadge: "messages",
+  },
+  { href: "/jobs", label: "Jobs", icon: Briefcase },
 ];
 
 // Avatar menu: Applications jumps to the "My applications" section of the

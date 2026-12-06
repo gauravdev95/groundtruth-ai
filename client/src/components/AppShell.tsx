@@ -10,21 +10,30 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Bell,
   Briefcase,
+  ChevronDown,
+  CircleHelp,
   LayoutDashboard,
   LogOut,
   Settings,
   User,
   Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { initialsFor } from "@/lib/auth";
 import { useAuth } from "@/lib/auth-context";
+import { fetchMessageThreads, fetchUnreadCount } from "@/lib/api";
 
 export interface ShellLink {
   href: string;
   label: string;
   /** Match the path exactly instead of by prefix. */
   exact?: boolean;
+  /** Leading icon shown before the label. */
+  icon: LucideIcon;
+  /** Show the live unread count badge on this link. */
+  countBadge?: "messages";
 }
 
 /** Destinations of the avatar account menu. */
@@ -83,6 +92,34 @@ export function AppShell({
     setMenuOpen(false);
   }, [pathname]);
 
+  // Live badge counts for the nav: unread messages (summed over threads)
+  // and unread notifications. Refreshed on every navigation so the counts
+  // stay fresh after reading a thread or the inbox; a failed fetch hides
+  // the badge instead of showing a wrong number.
+  const [msgUnread, setMsgUnread] = useState(0);
+  const [notifUnread, setNotifUnread] = useState(0);
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    fetchMessageThreads()
+      .then((threads) => {
+        if (alive) {
+          setMsgUnread(
+            threads.reduce((n, t) => n + (t.unread_count || 0), 0),
+          );
+        }
+      })
+      .catch(() => {});
+    fetchUnreadCount()
+      .then((c) => {
+        if (alive) setNotifUnread(c.unread || 0);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user, pathname]);
+
   const menuItems = [
     { href: menu.profileHref, label: "Profile", icon: User },
     { href: menu.dashboardHref, label: "Dashboard", icon: LayoutDashboard },
@@ -110,32 +147,67 @@ export function AppShell({
               <Zap size={16} strokeWidth={2.75} fill="currentColor" />
             </span>
             GroundTruth
+            <span className="st-logo-badge">AI Recruiter</span>
           </Link>
           <div className="st-nav-side">
             {links.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className={linkClass(link.href, link.exact)}
+                className={["st-nav-link", linkClass(link.href, link.exact)]
+                  .filter(Boolean)
+                  .join(" ")}
               >
-                {link.label}
+                <link.icon size={17} aria-hidden="true" />
+                <span className="st-nav-label">{link.label}</span>
+                {link.countBadge === "messages" && msgUnread > 0 ? (
+                  <span
+                    className="st-nav-badge"
+                    aria-label={`${msgUnread} unread messages`}
+                  >
+                    {msgUnread}
+                  </span>
+                ) : null}
               </Link>
             ))}
           </div>
           {user ? (
-            <div className="st-menu-wrap" ref={menuRef}>
-              <button
-                type="button"
-                className="st-avatar-btn"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                aria-label="Account menu"
-                onClick={() => setMenuOpen((v) => !v)}
+            <div className="st-nav-actions">
+              <Link
+                href="/account/notifications"
+                className="st-nav-icon-btn"
+                aria-label="Notifications"
               >
-                <span className="st-avatar" aria-hidden="true">
-                  {initialsFor(user.full_name)}
-                </span>
-              </button>
+                <Bell size={19} aria-hidden="true" />
+                {notifUnread > 0 ? (
+                  <span className="st-nav-dot" aria-hidden="true" />
+                ) : null}
+              </Link>
+              <Link
+                href="/contact"
+                className="st-nav-icon-btn"
+                aria-label="Help and contact"
+              >
+                <CircleHelp size={19} aria-hidden="true" />
+              </Link>
+              <div className="st-menu-wrap" ref={menuRef}>
+                <button
+                  type="button"
+                  className="st-avatar-btn"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-label="Account menu"
+                  onClick={() => setMenuOpen((v) => !v)}
+                >
+                  <span className="st-avatar" aria-hidden="true">
+                    {initialsFor(user.full_name)}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className="st-avatar-chev"
+                  />
+                </button>
               {menuOpen ? (
                 <div className="st-menu" role="menu">
                   <div className="st-menu-head">
@@ -167,6 +239,7 @@ export function AppShell({
                   </button>
                 </div>
               ) : null}
+            </div>
             </div>
           ) : null}
         </nav>
