@@ -12,21 +12,42 @@ import {
 } from "lucide-react";
 import {
   aiMonitoring,
+  firstIncompleteStage,
+  IMPROVE_META,
   improveProfileItems,
+  stagePath,
   type FullProfile,
+  type SectionKey,
 } from "@/lib/student";
 
 /**
  * Profile Strength — the score is the server's completeness percent
- * (never invented), and every "Improve your profile" item is a section
- * the server says is missing, with exactly what to add and a link to
- * that section. Completing an item changes the server response, which
- * raises the score shown here.
+ * (never invented), and every section below is one of the server's five
+ * real sections with its real weight (basic 35, project 35, coding 10,
+ * certificates 5, experience 15). Education, technical skills and career
+ * preferences live inside "Basic info" (degree/branch/year, skills,
+ * target roles) — they are sub-items, not separate sections. A resume is
+ * shown separately: it is real and useful, but it is NOT counted in the
+ * completeness percent. Completing an item changes the server response,
+ * which raises the score shown here.
  */
 export function ProfileStrengthCard({ profile }: { profile: FullProfile }) {
   const completeness = profile.completeness;
   const items = improveProfileItems(profile);
   const done = completeness.percent === 100;
+  const improveStage = firstIncompleteStage(profile);
+  const sectionOrder: SectionKey[] = [
+    "basic",
+    "projects",
+    "coding",
+    "certificates",
+    "experience",
+  ];
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - completeness.percent / 100);
+  const resumeCount = profile.resumes.length;
+
   return (
     <section className="st-panel" aria-label="Profile strength">
       <div className="st-panel-head">
@@ -42,43 +63,107 @@ export function ProfileStrengthCard({ profile }: { profile: FullProfile }) {
           <Target size={20} />
         </span>
       </div>
-      <div className="st-meter-row">
-        <span className="st-meter-pct">{completeness.percent}%</span>
-        <span className="st-stat-label">
-          {done ? "Complete" : `${completeness.missing.length} section${completeness.missing.length === 1 ? "" : "s"} to go`}
-        </span>
-      </div>
-      <div className="st-meter" role="progressbar" aria-valuenow={completeness.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Profile strength">
-        <div className="st-meter-fill" style={{ width: `${completeness.percent}%` }} />
-      </div>
-      {done ? (
-        <div className="st-check-list">
-          <span className="st-check-item done">
-            <CheckCircle2 size={16} aria-hidden="true" />
-            <span>
-              <strong>All sections complete</strong> — basic info, your project, coding profile, certificates and experience are all filled in.
-            </span>
-          </span>
+
+      <div className="gt-ring-wrap">
+        <svg
+          className="gt-ring"
+          width="128"
+          height="128"
+          viewBox="0 0 128 128"
+          role="progressbar"
+          aria-valuenow={completeness.percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Profile strength"
+        >
+          <circle cx="64" cy="64" r={radius} className="gt-ring-track" />
+          <circle
+            cx="64"
+            cy="64"
+            r={radius}
+            className="gt-ring-fill"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+          />
+          <text x="64" y="60" textAnchor="middle" className="gt-ring-pct">
+            {completeness.percent}%
+          </text>
+          <text x="64" y="80" textAnchor="middle" className="gt-ring-sub">
+            complete
+          </text>
+        </svg>
+        <div>
+          <p style={{ fontWeight: 800, color: "var(--gt-ink)" }}>
+            {completeness.percent} / 100 points earned
+          </p>
+          <p className="st-panel-desc">
+            {done
+              ? "All five sections are complete."
+              : `${completeness.missing.length} section${completeness.missing.length === 1 ? "" : "s"} still to fill — ${items
+                  .map((i) => i.label)
+                  .join(", ")}.`}
+          </p>
+          <p className="st-panel-desc" style={{ marginTop: 6 }}>
+            Resume:{" "}
+            {resumeCount > 0
+              ? `${resumeCount} uploaded — useful for recruiters, but not counted in this score.`
+              : "not uploaded yet — useful for recruiters, but not counted in this score."}
+          </p>
+          <div style={{ marginTop: 12 }}>
+            {done ? (
+              <Link href="/student/profile" className="st-btn st-btn-outline st-btn-sm">
+                View profile <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            ) : (
+              <Link
+                href={stagePath(improveStage)}
+                className="st-btn st-btn-blue st-btn-sm"
+              >
+                Complete Your Profile <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         </div>
-      ) : (
-        <>
-          <h3 style={{ marginTop: 20, fontSize: 15 }}>Improve your profile</h3>
-          <div className="st-check-list">
-            {items.map((item) => (
-              <span key={item.key} className="st-check-item pending">
-                <Circle size={16} aria-hidden="true" />
-                <span style={{ flex: 1 }}>
-                  <strong>{item.label}</strong> — {item.action}{" "}
-                  <span className="st-chip st-chip-blue">+{item.points} pts</span>
+      </div>
+
+      <div className="gt-section-list" style={{ marginTop: 18 }}>
+        {sectionOrder.map((key) => {
+          const meta = IMPROVE_META[key];
+          const section = completeness.sections[key];
+          return (
+            <div key={key} className="gt-section-row">
+              {section.done ? (
+                <CheckCircle2
+                  size={18}
+                  aria-hidden="true"
+                  style={{ color: "var(--gt-green)", flexShrink: 0 }}
+                />
+              ) : (
+                <Circle
+                  size={18}
+                  aria-hidden="true"
+                  style={{ color: "var(--gt-slate)", flexShrink: 0 }}
+                />
+              )}
+              <span style={{ flex: 1 }}>
+                <strong>{meta.label}</strong>
+                <span style={{ color: "var(--gt-slate)" }}>
+                  {" "}
+                  — {section.detail}
                 </span>
-                <Link href={item.href} className="st-btn st-btn-outline st-btn-sm">
+              </span>
+              <span className="st-chip st-chip-blue">
+                {section.done ? `+${meta.points} pts` : `${meta.points} pts`}
+              </span>
+              {!section.done ? (
+                <Link href={meta.href} className="st-btn st-btn-outline st-btn-sm">
                   Add <ArrowRight size={14} aria-hidden="true" />
                 </Link>
-              </span>
-            ))}
-          </div>
-        </>
-      )}
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

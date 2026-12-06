@@ -64,6 +64,15 @@ export interface VerifiedProfile {
     verifiedAt: string;
     assessmentId: string | null;
   }[];
+  /** Skills with a verification row in `pending` status — claimed and
+   *  under review, not verified yet. Shown separately so a pending skill
+   *  is never mistaken for a verified one. */
+  pendingSkills: {
+    skill: string;
+    evidence: Record<string, unknown>;
+    verifiedAt: string;
+    assessmentId: string | null;
+  }[];
   latestAssessment: {
     id: string;
     status: string;
@@ -111,6 +120,13 @@ export async function buildVerifiedProfile(
     `SELECT s.name AS skill, vs.evidence, vs.verified_at, vs.assessment_id
        FROM verified_skills vs JOIN skills s ON s.id = vs.skill_id
       WHERE vs.candidate_id = $1 AND vs.status = 'verified'
+      ORDER BY vs.verified_at DESC`,
+    [candidateId],
+  );
+  const pending = await pool.query(
+    `SELECT s.name AS skill, vs.evidence, vs.verified_at, vs.assessment_id
+       FROM verified_skills vs JOIN skills s ON s.id = vs.skill_id
+      WHERE vs.candidate_id = $1 AND vs.status = 'pending'
       ORDER BY vs.verified_at DESC`,
     [candidateId],
   );
@@ -244,6 +260,12 @@ export async function buildVerifiedProfile(
       verifiedAt: String(r.verified_at),
       assessmentId: (r.assessment_id as string | null) ?? null,
     })),
+    pendingSkills: pending.rows.map((r) => ({
+      skill: String(r.skill),
+      evidence: (r.evidence as Record<string, unknown> | null) ?? {},
+      verifiedAt: String(r.verified_at),
+      assessmentId: (r.assessment_id as string | null) ?? null,
+    })),
     latestAssessment: latest
       ? {
           id: String(latest.id),
@@ -266,6 +288,7 @@ export async function buildVerifiedProfile(
     evidence: {
       assessmentsCompleted: assessments.filter((a) => a.status === "completed").length,
       verifiedSkillsCount: skills.rows.length,
+      pendingSkillsCount: pending.rows.length,
     },
   };
 }

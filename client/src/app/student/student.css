@@ -246,3 +246,36 @@
   .gt-stats { grid-template-columns: 1fr; }
   .gt-modal { padding: 22px; }
 }
+
+/* ── Profile strength ring + sections (Phase 4) ── */
+.gt-ring-wrap { display: flex; align-items: center; gap: 20px; margin-top: 8px; flex-wrap: wrap; }
+.gt-ring { flex-shrink: 0; transform: rotate(-90deg); }
+.gt-ring-track { fill: none; stroke: #ececf4; stroke-width: 11; }
+.gt-ring-fill { fill: none; stroke: var(--gt-blue); stroke-width: 11; stroke-linecap: round; transition: stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.gt-ring-pct { fill: var(--gt-ink); font-family: var(--font-jakarta), "Plus Jakarta Sans", sans-serif; font-size: 24px; font-weight: 800; transform: rotate(90deg); transform-origin: 64px 64px; }
+.gt-ring-sub { fill: var(--gt-slate); font-size: 12px; font-weight: 600; transform: rotate(90deg); transform-origin: 64px 64px; }
+.gt-section-list { display: grid; gap: 2px; }
+.gt-section-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #f1f1f6; font-size: 14px; }
+.gt-section-row:last-child { border-bottom: 0; }
+
+/* ── Skill verification center (Phase 4) ── */
+.gt-verify-group { margin-top: 16px; }
+.gt-verify-group h3 { font-size: 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.gt-verify-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.gt-skill-chip { display: inline-flex; align-items: center; gap: 6px; background: #eef0ff; color: var(--blue); font-size: 13px; font-weight: 700; padding: 6px 11px; border-radius: 999px; }
+.gt-skill-chip.pending { background: #fdf3e3; color: var(--gt-amber); }
+.gt-skill-chip.declared { background: #f4f5fa; color: var(--gt-slate); }
+.gt-skill-chip.declared.verified { background: #e9f9ef; color: var(--gt-green); }
+.gt-connect-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.gt-connect-item { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #e9e9f2; border-radius: 12px; color: inherit; }
+.gt-connect-item:hover { border-color: var(--gt-blue); }
+.gt-connect-item strong { display: block; font-size: 13.5px; color: var(--gt-ink); }
+.gt-connect-item span { font-size: 12.5px; color: var(--gt-slate); font-weight: 500; }
+.gt-status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; padding: 5px 11px; border-radius: 999px; }
+.gt-status-pill.green { background: #e9f9ef; color: var(--gt-green); }
+.gt-status-pill.amber { background: #fdf3e3; color: var(--gt-amber); }
+.gt-status-pill.red { background: #fdecec; color: var(--gt-red); }
+.gt-status-pill.grey { background: #f4f5fa; color: var(--gt-slate); }
+@media (max-width: 640px) {
+  .gt-connect-grid { grid-template-columns: 1fr; }
+}

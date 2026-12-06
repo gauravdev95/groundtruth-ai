@@ -303,6 +303,9 @@ export interface VerifiedProfile {
   strengthScore: number | null;
   strengthCategories: Record<string, unknown>;
   verifiedSkills: VerifiedSkill[];
+  /** Skills with a verification row in `pending` status — under review,
+   *  not verified yet. Optional: older server responses omit it. */
+  pendingSkills?: VerifiedSkill[];
   latestAssessment: {
     id: string;
     status: string;

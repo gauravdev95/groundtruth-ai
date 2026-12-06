@@ -17,6 +17,7 @@ import {
   AiMonitoringCard,
   ProfileStrengthCard,
 } from "@/components/student/ProfileStrength";
+import { SkillVerificationCenter } from "@/components/student/SkillVerificationCenter";
 import { CareerReportModal } from "@/components/student/CareerReportModal";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
@@ -165,7 +166,12 @@ function DashboardContent() {
         {/* Profile strength (real server score + what to improve) */}
         <ProfileStrengthCard profile={profile} />
 
-        {/* Online AI Monitoring (real stored data only) */}
+        {/* Skill verification center (real engine statuses only) */}
+        <SkillVerificationCenter profile={profile} />
+      </div>
+
+      {/* Online AI Monitoring (real stored data only) */}
+      <div className="st-section-gap">
         <AiMonitoringCard profile={profile} />
       </div>
 

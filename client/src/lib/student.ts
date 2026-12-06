@@ -515,7 +515,7 @@ export interface ImproveItem {
   href: string;
 }
 
-const IMPROVE_META: Record<
+export const IMPROVE_META: Record<
   SectionKey,
   { label: string; points: number; href: string }
 > = {
