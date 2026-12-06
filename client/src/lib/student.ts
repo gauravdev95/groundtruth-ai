@@ -164,6 +164,11 @@ export interface DashboardApplication {
   match_score: string | null;
 }
 
+export interface JobSkillRef {
+  name: string;
+  required: boolean;
+}
+
 export interface DashboardMatch {
   id: string;
   score: string;
@@ -173,6 +178,9 @@ export interface DashboardMatch {
   job_title: string;
   company_name: string | null;
   job_location: string | null;
+  /** Required/optional skills on the job, from `job_skills` ([] when
+   * the recruiter listed none). */
+  skills: JobSkillRef[];
 }
 
 export interface DashboardOpenJob {
@@ -184,6 +192,7 @@ export interface DashboardOpenJob {
   salary_max: number | null;
   company_name: string | null;
   created_at: string;
+  skills: JobSkillRef[];
 }
 
 export interface DashboardData {
@@ -290,6 +299,37 @@ export function updateGithub(input: {
 
 export function fetchDashboard(): Promise<DashboardData> {
   return studentRequest<DashboardData>("/api/student/dashboard");
+}
+
+// ── Saved jobs ────────────────────────────────────────────────────────────
+
+export interface SavedJob {
+  job_id: string;
+  job_title: string;
+  company_name: string | null;
+  job_location: string | null;
+  employment_type: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  created_at: string;
+}
+
+export function fetchSavedJobs(): Promise<SavedJob[]> {
+  return studentRequest<SavedJob[]>("/api/student/saved-jobs");
+}
+
+export function saveJob(jobId: string): Promise<SavedJob> {
+  return studentRequest<SavedJob>("/api/student/saved-jobs", {
+    method: "POST",
+    body: JSON.stringify({ job_id: jobId }),
+  });
+}
+
+export function unsaveJob(jobId: string): Promise<{ removed: boolean }> {
+  return studentRequest<{ removed: boolean }>(
+    `/api/student/saved-jobs/${jobId}`,
+    { method: "DELETE" },
+  );
 }
 
 export async function uploadResume(

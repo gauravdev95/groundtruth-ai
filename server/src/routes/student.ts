@@ -19,6 +19,11 @@ import {
   MANDATORY_SECTIONS,
   parseGithubHandle,
 } from "../services/student";
+import {
+  listSavedJobs,
+  saveJob,
+  unsaveJob,
+} from "../services/savedJobs";
 
 const router = Router();
 
@@ -255,6 +260,38 @@ router.get(
   asyncHandler(async (req: AuthRequest, res) => {
     const candidateId = await ownCandidateId(req.user!.sub);
     res.json(await loadDashboard(candidateId));
+  }),
+);
+
+// ── Saved jobs ───────────────────────────────────────────────────────────
+// GET /api/student/saved-jobs — the student's own saved jobs, newest first.
+// POST /api/student/saved-jobs { job_id } — save a job (idempotent).
+// DELETE /api/student/saved-jobs/:jobId — remove a saved job.
+router.get(
+  "/saved-jobs",
+  asyncHandler(async (req: AuthRequest, res) => {
+    const candidateId = await ownCandidateId(req.user!.sub);
+    res.json(await listSavedJobs(candidateId));
+  }),
+);
+
+router.post(
+  "/saved-jobs",
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = parseBody(z.object({ job_id: z.string() }), req.body, "Invalid saved job");
+    mustUuid(body.job_id, "job");
+    const candidateId = await ownCandidateId(req.user!.sub);
+    res.status(201).json(await saveJob(candidateId, body.job_id));
+  }),
+);
+
+router.delete(
+  "/saved-jobs/:jobId",
+  asyncHandler(async (req: AuthRequest, res) => {
+    mustUuid(req.params.jobId, "job");
+    const candidateId = await ownCandidateId(req.user!.sub);
+    await unsaveJob(candidateId, req.params.jobId);
+    res.json({ removed: true });
   }),
 );
 

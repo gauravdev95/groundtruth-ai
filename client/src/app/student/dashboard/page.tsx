@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Briefcase,
-  FileText,
   Search,
   Sparkles,
-  Target,
   UserCheck,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
@@ -19,29 +17,80 @@ import {
 } from "@/components/student/ProfileStrength";
 import { SkillVerificationCenter } from "@/components/student/SkillVerificationCenter";
 import { CareerReportModal } from "@/components/student/CareerReportModal";
+import { RecommendedJobs } from "@/components/student/RecommendedJobs";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
-import { formatMatchScore } from "@/lib/api";
+import { fetchMyApplications, formatMatchScore, type Application } from "@/lib/api";
 import {
   fetchDashboard,
+  fetchSavedJobs,
   firstIncompleteStage,
+  saveJob,
   stagePath,
+  unsaveJob,
   type DashboardData,
 } from "@/lib/student";
 
 function DashboardContent() {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
+  const [myApplications, setMyApplications] = useState<Application[]>([]);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
-    fetchDashboard()
-      .then(setData)
+    Promise.all([fetchDashboard(), fetchMyApplications(), fetchSavedJobs()])
+      .then(([dashboard, apps, saved]) => {
+        setData(dashboard);
+        setMyApplications(apps);
+        setSavedIds(new Set(saved.map((s) => s.job_id)));
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load your dashboard."))
       .finally(() => setLoading(false));
   }, []);
+
+  const appliedMap = useMemo(
+    () => new Map(myApplications.map((a) => [a.job_id, a.status])),
+    [myApplications],
+  );
+
+  async function toggleSave(jobId: string) {
+    if (savingId !== null) return;
+    setSaveError(null);
+    setSavingId(jobId);
+    try {
+      if (savedIds.has(jobId)) {
+        await unsaveJob(jobId);
+        setSavedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(jobId);
+          return next;
+        });
+      } else {
+        await saveJob(jobId);
+        setSavedIds((prev) => new Set(prev).add(jobId));
+      }
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Could not update saved jobs.",
+      );
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleApplied() {
+    // Re-fetch the real list — the new row comes from the server.
+    try {
+      setMyApplications(await fetchMyApplications());
+    } catch {
+      // The apply itself succeeded; the list refreshes on next load.
+    }
+  }
 
   if (loading) {
     return (
@@ -227,92 +276,21 @@ function DashboardContent() {
         )}
       </section>
 
-      <div className="st-grid st-grid-2 st-section-gap">
-        {/* Matches */}
-        <section className="st-panel" aria-label="Top matches">
-          <div className="st-panel-head">
-            <div>
-              <h2>Top matches</h2>
-              <p className="st-panel-desc">Roles the matching engine scored against your profile.</p>
-            </div>
-            <span className="st-panel-icon" aria-hidden="true">
-              <Target size={20} />
-            </span>
-          </div>
-          {matches.length === 0 ? (
-            <div className="st-empty-inline">
-              <span className="st-empty-icon" aria-hidden="true">
-                <Target size={22} />
-              </span>
-              <h3>No matches yet</h3>
-              <p>Matches are computed from your skills and the open roles. Complete your profile and check back once roles are live.</p>
-            </div>
-          ) : (
-            <div className="st-list">
-              {matches.map((m) => (
-                <div className="st-list-item" key={m.id}>
-                  <div>
-                    <h3>
-                      <Link href={`/jobs/${m.job_id}`}>{m.job_title}</Link>
-                    </h3>
-                    <p className="st-list-meta">
-                      {m.company_name ?? "—"}
-                      {m.job_location ? ` · ${m.job_location}` : ""}
-                    </p>
-                  </div>
-                  <span className="st-chip st-chip-blue">Score {(Number(m.score) * 100).toFixed(0)}%</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Open roles */}
-        <section className="st-panel" aria-label="Open roles">
-          <div className="st-panel-head">
-            <div>
-              <h2>Open roles</h2>
-              <p className="st-panel-desc">Live on the platform right now, newest first.</p>
-            </div>
-            <span className="st-panel-icon" aria-hidden="true">
-              <Search size={20} />
-            </span>
-          </div>
-          {open_jobs.length === 0 ? (
-            <div className="st-empty-inline">
-              <span className="st-empty-icon" aria-hidden="true">
-                <FileText size={22} />
-              </span>
-              <h3>No open roles right now</h3>
-              <p>Check back soon — new roles appear here as soon as recruiters post them.</p>
-            </div>
-          ) : (
-            <div className="st-list">
-              {open_jobs.map((j) => (
-                <div className="st-list-item" key={j.id}>
-                  <div>
-                    <h3>
-                      <Link href={`/jobs/${j.id}`}>{j.title}</Link>
-                    </h3>
-                    <p className="st-list-meta">
-                      {j.company_name ?? "—"}
-                      {j.location ? ` · ${j.location}` : ""}
-                      {j.salary_min !== null && j.salary_max !== null
-                        ? ` · ₹${j.salary_min.toLocaleString("en-IN")}–₹${j.salary_max.toLocaleString("en-IN")}`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <div style={{ marginTop: 16 }}>
-            <Link href="/jobs" className="st-btn st-btn-outline st-btn-sm">
-              See all open roles <ArrowRight size={15} aria-hidden="true" />
-            </Link>
-          </div>
-        </section>
-      </div>
+      {saveError ? (
+        <p className="st-error-text" role="alert" style={{ marginBottom: 12 }}>
+          {saveError}
+        </p>
+      ) : null}
+      <RecommendedJobs
+        matches={matches}
+        openJobs={open_jobs}
+        profile={profile}
+        applied={appliedMap}
+        savedIds={savedIds}
+        savingId={savingId}
+        onToggleSave={toggleSave}
+        onApplied={handleApplied}
+      />
     </>
   );
 }

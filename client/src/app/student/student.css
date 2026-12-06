@@ -279,3 +279,32 @@
 @media (max-width: 640px) {
   .gt-connect-grid { grid-template-columns: 1fr; }
 }
+
+/* ── Recommended jobs (Phase 5) ── */
+.gt-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.gt-filter-chip { border: 1px solid #e9e9f2; background: #fff; color: var(--gt-slate); font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+.gt-filter-chip:hover { border-color: var(--gt-blue); color: var(--gt-blue); }
+.gt-filter-chip.active { background: var(--gt-blue); border-color: var(--gt-blue); color: #fff; }
+.gt-job-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gt-job-card { background: #fff; border: 1px solid #e9e9f2; border-radius: 16px; box-shadow: var(--gt-shadow); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.gt-job-head { display: flex; gap: 12px; align-items: flex-start; }
+.gt-job-head h3 { font-size: 16.5px; font-weight: 800; color: var(--gt-ink); line-height: 1.35; }
+.gt-job-head h3 a { color: inherit; }
+.gt-job-head h3 a:hover { color: var(--gt-blue); }
+.gt-job-meta { color: var(--gt-slate); font-size: 13.5px; font-weight: 500; margin-top: 2px; }
+.gt-company-mark { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; background: #eef0ff; color: var(--gt-blue); display: grid; place-items: center; font-family: var(--font-jakarta), "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 16px; }
+.gt-match-badge { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; background: #e9f9ef; color: var(--gt-green); font-size: 12.5px; font-weight: 800; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+.gt-match-badge.unscored { background: #f4f5fa; color: var(--gt-slate); }
+.gt-job-tags { display: flex; gap: 8px; flex-wrap: wrap; }
+.gt-job-skills { font-size: 13.5px; line-height: 1.7; color: var(--gt-slate); }
+.gt-job-skills strong { color: var(--gt-ink); }
+.gt-job-skills .gt-skill-chip { margin: 2px 3px 2px 0; }
+.gt-skill-chip.missing { background: #f4f5fa; color: var(--gt-slate); }
+.gt-why { background: #f7f7ff; border: 1px solid #ececf3; border-radius: 12px; padding: 12px 14px; }
+.gt-why ul { margin: 6px 0 0; padding-left: 18px; color: var(--gt-slate); font-size: 13.5px; line-height: 1.65; }
+.gt-why-toggle { border: 0; background: none; padding: 0; margin-top: 8px; color: var(--gt-blue); font-size: 13px; font-weight: 700; cursor: pointer; }
+.gt-why-toggle:hover { text-decoration: underline; }
+.gt-job-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: auto; }
+@media (max-width: 900px) {
+  .gt-job-grid { grid-template-columns: 1fr; }
+}

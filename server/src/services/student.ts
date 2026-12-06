@@ -145,6 +145,14 @@ export interface ApplicationRow {
   match_score: string | null;
 }
 
+/** One required/optional skill on a job, from `job_skills`. Attached to
+ * dashboard matches and open jobs so the client can show matched vs
+ * missing skills without a second round-trip. */
+export interface JobSkillRef {
+  name: string;
+  required: boolean;
+}
+
 export interface MatchRow {
   id: string;
   score: string;
@@ -154,6 +162,7 @@ export interface MatchRow {
   job_title: string;
   company_name: string | null;
   job_location: string | null;
+  skills: JobSkillRef[];
 }
 
 export interface OpenJobRow {
@@ -165,6 +174,7 @@ export interface OpenJobRow {
   salary_max: number | null;
   company_name: string | null;
   created_at: string;
+  skills: JobSkillRef[];
 }
 
 export interface FullProfile {
@@ -501,14 +511,14 @@ export async function loadDashboard(candidateId: string): Promise<DashboardData>
        FROM matches m
        JOIN jobs j ON j.id = m.job_id
        LEFT JOIN companies c ON c.id = j.company_id
-       WHERE m.candidate_id = $1 ORDER BY m.score DESC LIMIT 5`,
+       WHERE m.candidate_id = $1 ORDER BY m.score DESC LIMIT 20`,
       [candidateId],
     ),
     pool.query<OpenJobRow>(
       `SELECT j.id, j.title, j.location, j.employment_type, j.salary_min, j.salary_max,
               c.name AS company_name, j.created_at
        FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
-       WHERE j.status = 'open' ORDER BY j.created_at DESC LIMIT 5`,
+       WHERE j.status = 'open' ORDER BY j.created_at DESC LIMIT 20`,
       [],
     ),
     pool.query<{
@@ -531,6 +541,42 @@ export async function loadDashboard(candidateId: string): Promise<DashboardData>
     open_jobs: string;
     interviews: string;
   };
+  // Job skills for the listed matches + open jobs, in one query, so the
+  // dashboard can show matched vs missing skills per role. Jobs with no
+  // skills row simply get an empty list — never invented skills.
+  const jobIds = [
+    ...new Set([
+      ...matchesRes.rows.map((r) => r.job_id),
+      ...jobsRes.rows.map((r) => r.id),
+    ]),
+  ];
+  const skillsByJob = new Map<string, JobSkillRef[]>();
+  if (jobIds.length > 0) {
+    const skillsRes = await pool.query<{
+      job_id: string;
+      name: string;
+      required: boolean;
+    }>(
+      `SELECT js.job_id, s.name, js.required
+         FROM job_skills js JOIN skills s ON s.id = js.skill_id
+        WHERE js.job_id = ANY($1)
+        ORDER BY js.required DESC, s.name`,
+      [jobIds],
+    );
+    for (const row of skillsRes.rows) {
+      const list = skillsByJob.get(row.job_id) ?? [];
+      list.push({ name: row.name, required: row.required });
+      skillsByJob.set(row.job_id, list);
+    }
+  }
+  const matches = matchesRes.rows.map((r) => ({
+    ...r,
+    skills: skillsByJob.get(r.job_id) ?? [],
+  }));
+  const open_jobs = jobsRes.rows.map((r) => ({
+    ...r,
+    skills: skillsByJob.get(r.id) ?? [],
+  }));
   return {
     profile,
     counts: {
@@ -540,8 +586,8 @@ export async function loadDashboard(candidateId: string): Promise<DashboardData>
       interviews: Number(countsRow.interviews),
     },
     applications: appsRes.rows,
-    matches: matchesRes.rows,
-    open_jobs: jobsRes.rows,
+    matches,
+    open_jobs,
   };
 }
 
