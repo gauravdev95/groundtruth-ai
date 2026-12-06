@@ -18,9 +18,10 @@ import {
 import { SkillVerificationCenter } from "@/components/student/SkillVerificationCenter";
 import { CareerReportModal } from "@/components/student/CareerReportModal";
 import { RecommendedJobs } from "@/components/student/RecommendedJobs";
+import { ApplicationTracker } from "@/components/student/ApplicationTracker";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
-import { fetchMyApplications, formatMatchScore, type Application } from "@/lib/api";
+import { fetchMyApplications, type Application } from "@/lib/api";
 import {
   fetchDashboard,
   fetchSavedJobs,
@@ -113,7 +114,7 @@ function DashboardContent() {
     );
   }
 
-  const { profile, counts, applications, matches, open_jobs } = data;
+  const { profile, counts, matches, open_jobs } = data;
   const c = profile.candidate;
   const completeness = profile.completeness;
   const firstName = firstNameOf(user?.full_name ?? c.full_name);
@@ -224,57 +225,8 @@ function DashboardContent() {
         <AiMonitoringCard profile={profile} />
       </div>
 
-      {/* Applications */}
-      <section id="applications" className="st-panel st-section-gap" aria-label="My applications">
-        <div className="st-panel-head">
-          <div>
-            <h2>My applications</h2>
-            <p className="st-panel-desc">Every application you have submitted through GroundTruth, newest first.</p>
-          </div>
-          <span className="st-panel-icon" aria-hidden="true">
-            <Briefcase size={20} />
-          </span>
-        </div>
-        {applications.length === 0 ? (
-          <div className="st-empty-inline">
-            <span className="st-empty-icon" aria-hidden="true">
-              <Briefcase size={22} />
-            </span>
-            <h3>No applications yet</h3>
-            <p>You haven&apos;t applied to any role yet. Browse the open roles and apply — your applications show up here with their status.</p>
-            <Link href="/jobs" className="st-btn st-btn-blue st-btn-sm">
-              <Search size={15} aria-hidden="true" /> Browse open roles
-            </Link>
-          </div>
-        ) : (
-          <table className="st-table">
-            <thead>
-              <tr>
-                <th>Role</th>
-                <th>Company</th>
-                <th>Match</th>
-                <th>Status</th>
-                <th>Applied</th>
-              </tr>
-            </thead>
-            <tbody>
-              {applications.map((a) => (
-                <tr key={a.id}>
-                  <td>
-                    <Link href={`/jobs/${a.job_id}`}>{a.job_title}</Link>
-                  </td>
-                  <td>{a.company_name ?? "—"}</td>
-                  <td>{formatMatchScore(a.match_score) ?? "No score yet"}</td>
-                  <td>
-                    <span className="st-chip st-chip-blue">{a.status}</span>
-                  </td>
-                  <td>{new Date(a.created_at).toLocaleDateString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      {/* Applications — real journey from GET /api/applications/mine */}
+      <ApplicationTracker applications={myApplications} />
 
       {saveError ? (
         <p className="st-error-text" role="alert" style={{ marginBottom: 12 }}>
