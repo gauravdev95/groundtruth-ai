@@ -430,3 +430,34 @@
 @media (max-width: 900px) {
   .gt-insight-list { grid-template-columns: 1fr; }
 }
+
+/* ── Phase 9: accessibility ──────────────────────────────────────────
+   - Small coloured text uses darkened shades so it passes WCAG AA
+     (4.5:1) on its tinted background: the --gt-green/amber/red tokens
+     are too light for 12–13px text on pale fills. The tokens themselves
+     stay for icons and large elements.
+   - One visible focus ring for every interactive element in the
+     student area (the shell already had focus styles only for the
+     avatar button and inputs).
+   - Touch targets reach 40px on small screens; animations honour
+     prefers-reduced-motion. */
+.gt-skill-chip.pending { color: #92400e; }
+.gt-skill-chip.declared.verified { color: #15803d; }
+.gt-match-badge { color: #15803d; }
+.gt-priority.high, .gt-priority.action { color: #b91c1c; }
+.gt-priority.medium { color: #92400e; }
+.gt-stat-icon.green { color: #15803d; }
+.gt-stat-icon.amber { color: #92400e; }
+.st-student :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--gt-blue);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .gt-filter-chip { min-height: 40px; padding: 10px 16px; }
+  .gt-assistant-option { padding: 13px 14px; }
+  .gt-job-actions .st-btn { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gt-head, .gt-assistant-panel, .gt-stat, .gt-job-card, .gt-insight-card, .gt-tracker-card, .gt-roadmap-card { animation: none !important; transition: none !important; }
+  .gt-assistant-progressbar span { transition: none !important; }
+}

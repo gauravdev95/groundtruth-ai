@@ -140,6 +140,19 @@ export function AppShell({
     setMobileOpen(false);
   }, [pathname]);
 
+  // Close the mobile drawer on Escape, and move focus into it when it
+  // opens so keyboard users land on the close button, not behind it.
+  const sidebarCloseRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    sidebarCloseRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   // Live badge counts for the nav: unread messages (summed over threads)
   // and unread notifications. Refreshed on every navigation so the counts
   // stay fresh after reading a thread or the inbox; a failed fetch hides
@@ -329,6 +342,7 @@ export function AppShell({
               type="button"
               className="st-sidebar-close"
               aria-label="Close menu"
+              ref={sidebarCloseRef}
               onClick={() => setMobileOpen(false)}
             >
               <X size={18} aria-hidden="true" />
