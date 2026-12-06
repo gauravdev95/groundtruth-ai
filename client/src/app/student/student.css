@@ -34,11 +34,6 @@
 .st-page-title { font-size: clamp(26px, 4vw, 34px); font-weight: 800; margin-top: 10px; }
 .st-page-title .blue { color: var(--blue2); }
 .st-page-sub { color: var(--muted); font-size: 15px; line-height: 1.6; font-weight: 500; margin-top: 8px; max-width: 560px; }
-.st-user-chip { display: flex; align-items: center; gap: 10px; }
-.st-user-chip .st-avatar { width: 40px; height: 40px; font-size: 14px; }
-.st-user-meta { text-align: right; }
-.st-user-name { font-weight: 800; font-size: 14px; }
-.st-user-role { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 
 /* ── Cards & grids ── */
 .st-grid { display: grid; gap: 18px; }
@@ -185,7 +180,6 @@
      reachable by swipe, the card edge stays intact. No-op on desktop:
      content fits, no scrollbar appears. */
   .st-panel { overflow-x: auto; }
-  .st-user-meta { display: none; }
   .st-table th:nth-child(3), .st-table td:nth-child(3) { display: none; }
   .st-list-item { flex-direction: column; }
   .st-form-actions { flex-direction: column-reverse; align-items: stretch; }

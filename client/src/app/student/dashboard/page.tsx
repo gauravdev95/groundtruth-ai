@@ -98,7 +98,7 @@ function DashboardContent() {
       </div>
 
       {/* Applications */}
-      <section className="st-panel st-section-gap" aria-label="My applications">
+      <section id="applications" className="st-panel st-section-gap" aria-label="My applications">
         <div className="st-panel-head">
           <div>
             <h2>My applications</h2>
