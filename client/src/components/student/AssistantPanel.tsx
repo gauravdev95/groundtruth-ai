@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowLeft,
   Bot,
@@ -150,6 +152,27 @@ interface GuidedState {
 }
 
 const EMPTY_GUIDED: GuidedState = { step: 0, answers: {}, skipped: [], done: false };
+
+/** Renders an assistant reply as formatted markdown (bold, lists, code,
+ * links) instead of showing the raw `**` markers as text. Links open in a
+ * new tab. Raw HTML in a reply is escaped by react-markdown, never
+ * injected. User messages stay plain text. */
+function AssistantReply({ content }: { content: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => (
+          <a href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        ),
+      }}
+    >
+      {content}
+    </ReactMarkdown>
+  );
+}
 
 function loadPersisted(userId: string): {
   chat: AssistantMessage[];
@@ -768,7 +791,11 @@ export function AssistantPanel() {
                           key={i}
                           className={`gt-assistant-msg ${m.role}`}
                         >
-                          {m.content}
+                          {m.role === "assistant" ? (
+                            <AssistantReply content={m.content} />
+                          ) : (
+                            m.content
+                          )}
                         </div>
                       ))
                     )}
