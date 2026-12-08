@@ -6,7 +6,7 @@
 // (groundtruth-landing-page, approved 17 Nov 2026).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, MouseEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { submitContact } from "@/lib/api";
 
 const CSS = `:root{
@@ -123,6 +123,7 @@ section{padding:84px 0 20px}
 /* DASHBOARD */
 .dash{max-width:1060px;margin:38px auto 0;background:#fff;border:1px solid #E9E9F2;border-radius:20px;box-shadow:0 30px 80px rgba(30,43,218,.10);overflow:hidden;text-align:left}
 .dash-top{display:flex;align-items:center;gap:16px;padding:12px 16px;border-bottom:1px solid #EFEFF5;font-size:12px;color:var(--muted)}
+.sample-badge{font-size:10px;font-weight:800;letter-spacing:.08em;color:#7A5B00;background:#FFF3C4;border:1px solid #F0D24A;border-radius:999px;padding:4px 9px;white-space:nowrap}
 .dash-top .logo{font-size:15px}.dash-top .logo-mark{width:22px;height:22px;border-radius:6px}
 .search{flex:1;max-width:260px;background:#F7F7FA;border-radius:8px;padding:7px 10px}
 .dash-top .spacer{flex:1}.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#FFB38A,#FF7A9E);display:inline-block;vertical-align:middle}
@@ -182,12 +183,8 @@ section{padding:84px 0 20px}
 .center-btn{text-align:center;margin-top:34px;position:relative}
 .center-btn .btn{min-height:46px;padding:0 22px;font-size:13.5px;box-shadow:0 10px 24px rgba(43,54,160,.10)}
 
-/* PRICING */
-.toggle-row{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:22px;font-weight:700;font-size:14px}
-.toggle{width:52px;height:28px;border-radius:999px;background:#D9DBE8;border:0;position:relative;cursor:pointer;padding:0;min-height:28px}
-.toggle:after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.25s;box-shadow:0 2px 8px rgba(0,0,0,.2)}
-.toggle.on{background:var(--blue2)}.toggle.on:after{left:27px}
-.off{color:var(--blue);font-size:12px;background:#EEF0FF;padding:4px 8px;border-radius:999px}
+/* PRICING — no billing is implemented yet, so the section shows plans
+   with "Request a Demo" instead of prices or a billing toggle. */
 .price-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;max-width:900px;margin:34px auto 0;text-align:left}
 .price-card{background:#fff;border:1px solid #E4E4EE;border-radius:20px;padding:26px;position:relative;overflow:hidden}
 .price-card.featured{border:2px solid var(--blue2);box-shadow:0 24px 60px rgba(30,43,218,.14)}
@@ -285,9 +282,6 @@ footer{padding:70px 0 26px}
 .logo-grid.in .logo-tile{animation:tileIn .55s cubic-bezier(.34,1.56,.64,1) backwards;animation-delay:calc(var(--n,0)*70ms)}
 @keyframes tileIn{from{opacity:0;transform:translateY(18px) scale(.85)}to{opacity:1;transform:none}}
 
-/* Pricing: amount pulses on Monthly/Annual switch */
-.price.bump{animation:bump .45s ease}
-@keyframes bump{35%{transform:scale(1.1)}}
 .price-card{transition:transform .3s ease,box-shadow .3s ease}
 .price-card:hover{transform:translateY(-5px);box-shadow:var(--shadow)}
 
@@ -314,8 +308,8 @@ footer{padding:70px 0 26px}
   .dash-top .search,.dash-top .btn{display:none}.dash-top{flex-wrap:wrap}
 }
 @media(max-width:360px){
-  /* Hero headline is letter-by-letter spans, so at 320px "Into" broke
-     mid-word ("Int/o"). Shrink the headline just enough to keep each
+  /* Hero headline is letter-by-letter spans, so at 320px a long word can
+     break mid-word. Shrink the headline just enough to keep each
      line's words whole on the smallest phones. */
   .hero h1{font-size:clamp(32px,10vw,44px)}
 }
@@ -354,19 +348,21 @@ function letters(text: string, start: number) {
   ));
 }
 
-const QUOTES = [
+// Value statements, not testimonials: no real people are quoted anywhere
+// on this page, so these are presented as product statements by audience.
+const STATEMENTS = [
   {
-    t: "“Students prove skills with real work — a public repository check, a coding challenge with hidden tests, and an AI interview drawn from their own code.”",
+    t: "Students prove skills with real work — a public repository check, a coding challenge with hidden tests, and an AI interview drawn from their own code.",
     r: "For Students",
     c: "Verified profiles",
   },
   {
-    t: "“Recruiters shortlist on one competency score — coding 50%, interview 30%, evidence 20% — with the full evidence open behind every number.”",
+    t: "Recruiters shortlist on one competency score — coding 50%, interview 30%, evidence 20% — with the full evidence open behind every number.",
     r: "For Recruiters",
     c: "One score, full proof",
   },
   {
-    t: "“Nothing here is typed or self-reported. Every skill on a profile traces back to a repository, a test result, or an interview answer.”",
+    t: "Nothing here is typed or self-reported. Every skill on a profile traces back to a repository, a test result, or an interview answer.",
     r: "For Hiring Teams",
     c: "Proof over claims",
   },
@@ -386,17 +382,17 @@ const FAQS = [
   {
     icon: "▦",
     q: "Can candidates type their own skills?",
-    a: "No — and that's the point. Skills are never typed. They are derived only from verified sources: technologies detected in real repositories and competencies from verified LeetCode and Codeforces records.",
+    a: "Candidates do add skills to their profile — but a skill only counts as verified when it is backed by evidence: technologies detected in a real repository, a coding-challenge result, or an interview answer. Declared skills and verified skills are always shown separately, so a recruiter can see which is which.",
   },
   {
     icon: "◎",
     q: "Is GroundTruth just a resume screener?",
-    a: "It's the opposite. Resumes are claims. GroundTruth checks every claim against third-party evidence, runs a coding challenge with hidden tests and a code-grounded AI interview, and shows the identical competency score to candidate and recruiter.",
+    a: "It's the opposite. Resumes are claims. GroundTruth checks skills against evidence from public repositories, coding challenges and code-grounded AI interviews, and shows the identical competency score to candidate and recruiter.",
   },
   {
     icon: "👥",
     q: "What kind of teams is GroundTruth built for?",
-    a: "Hiring teams and candidates who want proof over claims — from growing teams on the Basic plan to scaling organizations on Enterprise.",
+    a: "Hiring teams and candidates who want proof over claims. Billing is not active yet — request a demo and we'll show you how GroundTruth fits your hiring process.",
   },
 ];
 
@@ -504,13 +500,13 @@ export default function Home() {
     });
   }, [faqOpen]);
 
-  // Only the timer ref, setState setters and the module-level QUOTES
+  // Only the timer ref, setState setters and the module-level STATEMENTS
   // are involved, so this is stable for the lifetime of the page.
   const showQuote = useCallback((n: number) => {
     if (quoteTimer.current) window.clearTimeout(quoteTimer.current);
     setQuoteFading(true);
     quoteTimer.current = window.setTimeout(() => {
-      setQi(((n % QUOTES.length) + QUOTES.length) % QUOTES.length);
+      setQi(((n % STATEMENTS.length) + STATEMENTS.length) % STATEMENTS.length);
       setQuoteFading(false);
     }, 230);
   }, []);
@@ -520,37 +516,6 @@ export default function Home() {
     const id = window.setInterval(() => showQuote(qi + 1), 7000);
     return () => window.clearInterval(id);
   }, [qi, showQuote]);
-
-  // Pricing toggle (Monthly <-> Annual), with the amount bump animation.
-  const onBilling = (e: MouseEvent<HTMLButtonElement>) => {
-    const btn = e.currentTarget;
-    const annual = !btn.classList.contains("on");
-    btn.classList.toggle("on", annual);
-    document.querySelectorAll(".amount").forEach((a) => {
-      const el = a as HTMLElement;
-      const from = parseInt(el.textContent || "0", 10) || 0;
-      const to = parseInt(
-        el.getAttribute(annual ? "data-annual" : "data-monthly") || "0",
-        10
-      );
-      const price = el.parentElement as HTMLElement | null;
-      if (price) {
-        price.classList.remove("bump");
-        void price.offsetWidth;
-        price.classList.add("bump");
-      }
-      let st: number | null = null;
-      const step = (ts: number) => {
-        if (st === null) st = ts;
-        const p = Math.min((ts - st) / 450, 1);
-        el.textContent = String(
-          Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)))
-        );
-        if (p < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    });
-  };
 
   // The form collects only an email, so it is sent as the contact
   // name too — the contact API stores it as a demo request
@@ -614,8 +579,8 @@ export default function Home() {
     <header className="hero wrap">
       <div className="eyebrow">AI-Verified Talent Intelligence</div>
       <h1 className="split">
-        <span className="line"><span className="inner">{letters("Turn Claims Into", 0)}</span></span>
-        <span className="line"><span className="inner">{letters("Verified ", 17)}<span className="bolt-tile"><Bolt size={34} /></span>{letters(" Talent", 26)}</span></span>
+        <span className="line"><span className="inner">{letters("Don't Just Claim", 0)}</span></span>
+        <span className="line"><span className="inner">{letters("Skills. ", 15)}<span className="bolt-tile"><Bolt size={34} /></span>{letters("Prove Them.", 23)}</span></span>
       </h1>
       <div className="hero-mid">
         <div className="ghost ghost-left" aria-hidden="true">
@@ -631,16 +596,16 @@ export default function Home() {
             <span className="gp-badge">VERIFIED</span>
           </div>
         </div>
-        <p className="hero-sub">Every skill backed by real evidence — GitHub repos, a coding challenge<br />with hidden tests &amp; a code-grounded AI interview.</p>
+        <p className="hero-sub">GitHub repository analysis, a personalized coding challenge<br />with visible and hidden tests, and a code-grounded AI interview.</p>
         <div className="hero-cta">
           <a className="btn btn-blue" href="/auth/signup">Get Started</a>
-          <a className="btn btn-ghost" href="#dashboard">Watch Demo <span className="play">▶</span></a>
+          <a className="btn btn-ghost" href="#dashboard">Explore How It Works</a>
         </div>
         <div className="faint-nums"><span data-count="7">7</span><span data-count="5">5</span></div>
       </div>
 
       <div className="hero-bottom">
-        <div className="stat"><strong><i>▥</i><span data-count="100" data-suffix="%">100%</span></strong><span>Evidence-Backed Skills</span></div>
+        <div className="stat"><strong><i>▥</i><span>50 / 30 / 20</span></strong><span>Competency — Coding · Interview · Evidence</span></div>
         <div className="logos"><span>GitHub</span><span>◆ LeetCode</span><span>Codeforces</span></div>
         <div className="stat"><strong><i>👥</i><span data-count="3">3</span></strong><span>Verification Steps</span></div>
       </div>
@@ -652,39 +617,39 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Verification Intelligence</div>
           <h2>Where Evidence<br />Meets <span className="blue">Intelligence</span></h2>
-          <p>Every candidate is verified the same way — a public GitHub repository check, a coding challenge scored on visible and hidden tests, and an AI interview drawn from their own code — then one competency score both sides can see.</p>
+          <p>Three steps, one profile: a public GitHub repository check, a coding challenge scored on visible and hidden tests, and a code-grounded AI interview with 7 questions — combined into one competency profile both sides can see.</p>
         </div>
 
         <div className="dash reveal reveal-scale" id="dashCard">
           <div className="dash-top">
             <span className="logo"><span className="logo-mark"><svg viewBox="0 0 24 24" fill="currentColor" width="12"><path d="M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z"/></svg></span>GroundTruth</span>
+            <span className="sample-badge">SAMPLE DATA</span>
             <span className="search">⌕ &nbsp;Search</span><span className="spacer"></span>
             <span>🔔</span>
-            <span><span className="avatar"></span> <b>Aarav Mehta</b><br /><small>aarav@groundtruth.ai</small></span>
-            <a className="btn btn-blue" style={{ minHeight: "32px", padding: "0 14px" }} href="#pricing">+ Export</a>
+            <span><span className="avatar"></span> <b>Sample Student</b><br /><small>sample@groundtruth.ai</small></span>
           </div>
           <div className="dash-body">
             <aside className="sidebar">
               <small>MENU</small>
-              <div className="active">▦ Overview</div><div>◎ AI Interviews</div><div>🔔 Alerts</div>
+              <div className="active">▦ Dashboard</div><div>◎ Profile</div><div>▥ Assessments</div><div>⬡ Jobs</div><div>↗ Applications</div>
               <small>ANALYZE</small>
-              <div>↗ Match Pipeline</div><div>▥ Evidence Insights</div><div>◎ Verification</div><div>◐ Score Breakdown</div>
+              <div>✉ Messages</div><div>✦ AI Assistant</div><div>▤ Saved Jobs</div>
               <small>GENERAL</small>
-              <div>⬡ Integrations</div><div>👥 Team</div><div>⚙ Settings</div>
+              <div>⚙ Settings</div>
             </aside>
             <div className="dash-main">
-              <h3>Welcome back, aarav</h3>
-              <p>Your verified evidence is trending upward this week.</p>
+              <h3>Welcome back</h3>
+              <p>Sample dashboard — values shown are illustrative, not live candidate data.</p>
               <div className="kpis">
-                <div className="kpi"><label>▥ Evidence Score</label><strong><span data-count="88.4" data-decimal="1">88.4</span><em>↗ 8.4%</em></strong><svg className="mini-chart" viewBox="0 0 120 34" preserveAspectRatio="none"><path className="spark" pathLength="100" d="M0 24 L15 16 L28 20 L42 10 L58 18 L74 8 L90 14 L106 6 L120 10" fill="none" stroke="#2F4BFF" strokeWidth="2"/></svg></div>
-                <div className="kpi"><label>♡ Verified Skills</label><strong>+<span data-count="128">128</span><em>↗ 6.1%</em></strong><svg className="mini-chart" viewBox="0 0 120 34"><rect className="bar" style={{ animationDelay: ".15s" }} x="8" y="14" width="14" height="20" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".27s" }} x="30" y="8" width="14" height="26" rx="3" fill="#2F4BFF"/><rect className="bar" style={{ animationDelay: ".39s" }} x="52" y="16" width="14" height="18" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".51s" }} x="74" y="10" width="14" height="24" rx="3" fill="#B9C4FF"/><rect className="bar" style={{ animationDelay: ".63s" }} x="96" y="18" width="14" height="16" rx="3" fill="#E4E7FF"/></svg></div>
-                <div className="kpi"><label>⬡ Match Score</label><strong><span data-count="86.2" data-decimal="1">86.2</span><em>↗ 4.8%</em></strong><svg className="mini-chart" viewBox="0 0 120 34"><path d="M10 30 A50 50 0 0 1 110 30" fill="none" stroke="#E6E9FF" strokeWidth="7" strokeLinecap="round"/><path className="gauge-arc" pathLength="100" d="M10 30 A50 50 0 0 1 82 12" fill="none" stroke="#2F4BFF" strokeWidth="7" strokeLinecap="round"/></svg></div>
-                <div className="kpi"><label>◎ Interview Score</label><strong><span data-count="84.6" data-decimal="1">84.6</span>%<em>↗ 3.2%</em></strong><div style={{ display: "flex", gap: "6px", marginTop: "10px" }}><span className="wbar" style={{ flex: "1.4", height: "30px", borderRadius: "7px", background: "#7C8CFF", animationDelay: ".2s" }}></span><span className="wbar" style={{ flex: "1", height: "30px", borderRadius: "7px", background: "#C9D1FF", animationDelay: ".35s" }}></span><span className="wbar" style={{ flex: ".6", height: "30px", borderRadius: "7px", background: "#E1E6FF", animationDelay: ".5s" }}></span></div></div>
+                <div className="kpi"><label>▥ Competency Score</label><strong><span data-count="88.4" data-decimal="1">88.4</span></strong><svg className="mini-chart" viewBox="0 0 120 34" preserveAspectRatio="none"><path className="spark" pathLength="100" d="M0 24 L15 16 L28 20 L42 10 L58 18 L74 8 L90 14 L106 6 L120 10" fill="none" stroke="#2F4BFF" strokeWidth="2"/></svg></div>
+                <div className="kpi"><label>♡ Verified Skills</label><strong><span data-count="128">128</span></strong><svg className="mini-chart" viewBox="0 0 120 34"><rect className="bar" style={{ animationDelay: ".15s" }} x="8" y="14" width="14" height="20" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".27s" }} x="30" y="8" width="14" height="26" rx="3" fill="#2F4BFF"/><rect className="bar" style={{ animationDelay: ".39s" }} x="52" y="16" width="14" height="18" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".51s" }} x="74" y="10" width="14" height="24" rx="3" fill="#B9C4FF"/><rect className="bar" style={{ animationDelay: ".63s" }} x="96" y="18" width="14" height="16" rx="3" fill="#E4E7FF"/></svg></div>
+                <div className="kpi"><label>⬡ Match Score</label><strong><span data-count="86.2" data-decimal="1">86.2</span></strong><svg className="mini-chart" viewBox="0 0 120 34"><path d="M10 30 A50 50 0 0 1 110 30" fill="none" stroke="#E6E9FF" strokeWidth="7" strokeLinecap="round"/><path className="gauge-arc" pathLength="100" d="M10 30 A50 50 0 0 1 82 12" fill="none" stroke="#2F4BFF" strokeWidth="7" strokeLinecap="round"/></svg></div>
+                <div className="kpi"><label>◎ Interview Score</label><strong><span data-count="84.6" data-decimal="1">84.6</span>%</strong><div style={{ display: "flex", gap: "6px", marginTop: "10px" }}><span className="wbar" style={{ flex: "1.4", height: "30px", borderRadius: "7px", background: "#7C8CFF", animationDelay: ".2s" }}></span><span className="wbar" style={{ flex: "1", height: "30px", borderRadius: "7px", background: "#C9D1FF", animationDelay: ".35s" }}></span><span className="wbar" style={{ flex: ".6", height: "30px", borderRadius: "7px", background: "#E1E6FF", animationDelay: ".5s" }}></span></div></div>
               </div>
               <div className="dash-grid">
                 <div className="panel">
-                  <h4>Match Score Trends</h4>
-                  <p>Cohort progression &nbsp;·&nbsp; Rank-Fusion Score</p>
+                  <h4>Match Score</h4>
+                  <p>Sample trend — illustrative, not live data</p>
                   <svg className="chart-svg" viewBox="0 0 520 150" preserveAspectRatio="none">
                     <defs>
                       <linearGradient id="ltFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2F4BFF" stopOpacity=".16"/><stop offset="1" stopColor="#2F4BFF" stopOpacity="0"/></linearGradient>
@@ -697,8 +662,8 @@ export default function Home() {
                 </div>
                 <div className="panel">
                   <h4>✦ AI Suggestions</h4>
-                  <div className="sugg" style={{ animationDelay: ".55s" }}><i>⬡</i><div><b>Prioritize verified React candidate</b><span>Strong GitHub evidence across 4 verified repositories.</span></div></div>
-                  <div className="sugg" style={{ animationDelay: ".72s" }}><i>↗</i><div><b>Shortlist top-matched candidates</b><span>5 candidates with verified competency profiles this week.</span></div></div>
+                  <div className="sugg" style={{ animationDelay: ".55s" }}><i>⬡</i><div><b>Prioritize verified candidates</b><span>GitHub evidence confirmed from real repository history.</span></div></div>
+                  <div className="sugg" style={{ animationDelay: ".72s" }}><i>↗</i><div><b>Shortlist top-matched candidates</b><span>Competency profiles with verified evidence, ranked by match.</span></div></div>
                   <div className="sugg" style={{ animationDelay: ".89s" }}><i>◎</i><div><b>Invite candidate to AI interview</b><span>Profile interview unlocks discoverability and matching.</span></div></div>
                 </div>
               </div>
@@ -718,7 +683,7 @@ export default function Home() {
         </div>
 
         <div className="big-card reveal reveal-scale">
-          <div><h3>Unified Evidence Layer</h3><p>Aggregate GitHub repositories, coding-challenge results and interview answers into one evidence layer — eliminating inflated resumes and unverifiable claims.</p></div>
+          <div><h3>Unified Evidence Layer</h3><p>GitHub repositories, coding-challenge results and interview answers come together in one evidence layer — so hiring decisions rest on proof, not self-reported claims.</p></div>
           <div className="hub">
             <div className="hub-icon" style={{ left: "16%", top: "16%" }}>✉</div>
             <div className="hub-icon" style={{ right: "16%", top: "16%" }}>📣</div>
@@ -735,27 +700,48 @@ export default function Home() {
         <div className="cards3">
           <article className="cap reveal">
             <div className="cap-preview">
-              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Live Verification Stream</span><span className="live-dot"></span></div>
-              <div className="alert-box"><b>✓ GitHub Claim Verified</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Contribution share and detected technologies confirmed from the candidate&rsquo;s real repository history.</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>GitHub · 2m ago · <span style={{ color: "var(--blue)", fontWeight: "700" }}>Status VERIFIED</span></p></div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Evidence Verification</span><span className="live-dot"></span></div>
+              <div className="alert-box"><b>✓ GitHub Claim Verified</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Contribution share and detected technologies confirmed from the candidate&rsquo;s real repository history.</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>GitHub · <span style={{ color: "var(--blue)", fontWeight: "700" }}>Status VERIFIED</span></p></div>
             </div>
-            <h3>Real-Time Evidence Verification</h3>
+            <h3>GitHub Evidence Verification</h3>
           </article>
           <article className="cap reveal d1">
             <div className="cap-preview">
-              <p style={{ textAlign: "center", color: "var(--muted)", fontWeight: "700", fontSize: "11px" }}>AI INTERVIEW SCORE</p>
-              <div className="big-num"><span data-count="87.4" data-decimal="1">87.4</span></div>
-              <p style={{ textAlign: "center", color: "#16A36A", fontWeight: "700", fontSize: "11px", marginTop: "4px" }}>Scored on a 5-dimension rubric</p>
-              <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "11px", marginTop: "14px" }}>Technical 30% · Depth 25% · Relevance 15%</p>
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Your Own Code, Tested</span></div>
+              <div className="alert-box"><b>Challenge generated from your fix</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Visible tests <span style={{ color: "#16A36A", fontWeight: "700" }}>✓ passed</span> · Hidden tests run in a sandboxed Lab.</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>30-minute limit · Sample challenge</p></div>
             </div>
-            <h3>Code-Grounded AI Interviews</h3>
+            <h3>Personalized Coding Challenges</h3>
           </article>
           <article className="cap reveal d2">
             <div className="cap-preview">
-              <p style={{ fontWeight: "700", fontSize: "11px" }}>✦ The same score, shown to both sides.</p>
-              <p style={{ fontWeight: "800", marginTop: "12px" }}>Competency Score <span style={{ color: "#16A36A", fontSize: "11px" }}>LIVE</span></p>
-              <div style={{ display: "flex", justifyContent: "space-around", marginTop: "16px", textAlign: "center" }}><div><b style={{ color: "#16A36A" }}>0.50</b><br /><small style={{ color: "var(--muted)" }}>Coding</small></div><div><b>0.30</b><br /><small style={{ color: "var(--muted)" }}>Interview</small></div><div><b style={{ color: "#16A36A" }}>0.20</b><br /><small style={{ color: "var(--muted)" }}>Evidence</small></div></div>
+              <p style={{ textAlign: "center", color: "var(--muted)", fontWeight: "700", fontSize: "11px" }}>AI INTERVIEW — 7 QUESTIONS</p>
+              <p style={{ textAlign: "center", color: "#16A36A", fontWeight: "700", fontSize: "11px", marginTop: "10px" }}>Scored on a 5-dimension rubric</p>
+              <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "11px", marginTop: "12px", lineHeight: "1.8" }}>Technical 30% · Depth 25% · Relevance 15%<br />Project evidence 15% · Communication 15%</p>
             </div>
-            <h3>Competency-Based Matching</h3>
+            <h3>Code-Grounded AI Interviews</h3>
+          </article>
+          <article className="cap reveal">
+            <div className="cap-preview">
+              <p style={{ fontWeight: "700", fontSize: "11px" }}>✦ The same score, shown to both sides.</p>
+              <p style={{ fontWeight: "800", marginTop: "12px" }}>Competency Score</p>
+              <div style={{ display: "flex", justifyContent: "space-around", marginTop: "16px", textAlign: "center" }}><div><b style={{ color: "#16A36A" }}>0.50</b><br /><small style={{ color: "var(--muted)" }}>Coding</small></div><div><b>0.30</b><br /><small style={{ color: "var(--muted)" }}>Interview</small></div><div><b style={{ color: "#16A36A" }}>0.20</b><br /><small style={{ color: "var(--muted)" }}>Evidence</small></div></div>
+              <p style={{ color: "var(--muted)", fontSize: "11px", marginTop: "12px", textAlign: "center" }}>Provisional until verification is complete. GitHub is a gate, not a score.</p>
+            </div>
+            <h3>Competency Scoring</h3>
+          </article>
+          <article className="cap reveal d1">
+            <div className="cap-preview">
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Example Match</span></div>
+              <div className="alert-box"><b>Backend Engineer</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Matched: Python, FastAPI, REST APIs</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>Missing: Docker · Why this job? — skills, project evidence and target role align.</p></div>
+            </div>
+            <h3>AI Job Matching</h3>
+          </article>
+          <article className="cap reveal d2">
+            <div className="cap-preview">
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Pipeline</span></div>
+              <div className="alert-box"><b>Applied → Reviewing → Interview → Offer</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Every applicant opens with a competency breakdown and the interview report behind it.</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>Message candidates in-app · Real pipeline states only</p></div>
+            </div>
+            <h3>Recruiter Intelligence</h3>
           </article>
         </div>
       </div>
@@ -785,7 +771,7 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Integrations</div>
           <h2>Works With Your<br />Hiring Stack</h2>
-          <p>GitHub, coding platforms and email plug in directly —<br />no migration required.</p>
+          <p>GitHub verification, coding-profile links and email connect directly —<br />no migration required.</p>
         </div>
         <div className="logo-grid reveal">
           <div className="logo-tile" style={{ "--n": "0" } as CSSProperties} title="GitHub"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19" fill="#24292F"/><text x="24" y="29.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="11" fontWeight="800" fill="#fff">&lt;/&gt;</text></svg></div>
@@ -794,13 +780,11 @@ export default function Home() {
           <div className="logo-tile" style={{ "--n": "3" } as CSSProperties} title="OpenAI"><svg viewBox="0 0 48 48"><defs><linearGradient id="gmG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4796E3"/><stop offset=".5" stopColor="#9177C7"/><stop offset="1" stopColor="#D96570"/></linearGradient></defs><path d="M24 5c1.2 9.5 4.8 14.8 19 19-14.2 4.2-17.8 9.5-19 19-1.2-9.5-4.8-14.8-19-19C19.2 19.8 22.8 14.5 24 5z" fill="url(#gmG)"/></svg></div>
           <div className="logo-tile" style={{ "--n": "4" } as CSSProperties} title="PostgreSQL"><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="9" fill="#336791"/><text x="24" y="30.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="14" fontWeight="800" fill="#fff">Pg</text></svg></div>
           <div className="logo-tile" style={{ "--n": "5" } as CSSProperties} title="Redis"><svg viewBox="0 0 48 48"><path d="M24 6 42 16 24 26 6 16Z" fill="#D82C20"/><path d="M10 23.5 24 30.5l14-7V32L24 39 10 32Z" fill="#A41E11"/><circle cx="31.5" cy="16" r="2.4" fill="#fff"/></svg></div>
-          <div className="logo-tile" style={{ "--n": "6" } as CSSProperties} title="Docker"><svg viewBox="0 0 48 48"><g fill="#2496ED"><rect x="8" y="20" width="8" height="8" rx="1.5"/><rect x="18" y="20" width="8" height="8" rx="1.5"/><rect x="28" y="20" width="8" height="8" rx="1.5"/><rect x="18" y="10" width="8" height="8" rx="1.5"/><rect x="28" y="10" width="8" height="8" rx="1.5"/></g><path d="M6 32h36c-1 6-5 9.5-11 9.5H17C11 41.5 7 38 6 32z" fill="#2496ED" opacity=".5"/></svg></div>
-          <div className="logo-tile" style={{ "--n": "7" } as CSSProperties} title="Gmail"><svg viewBox="0 0 48 48"><rect x="7" y="12" width="34" height="25" rx="4" fill="#fff" stroke="#E3E5EA" strokeWidth="1.6"/><path d="M10 16l14 10.5L38 16" fill="none" stroke="#EA4335" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M10 35V17" stroke="#4285F4" strokeWidth="3.2" strokeLinecap="round"/><path d="M38 35V17" stroke="#34A853" strokeWidth="3.2" strokeLinecap="round"/></svg></div>
-          <div className="logo-tile" style={{ "--n": "8" } as CSSProperties} title="LinkedIn"><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="5" fill="#0A66C2"/><text x="24" y="32.5" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="17" fontWeight="800" fill="#fff">in</text></svg></div>
-          <div className="logo-tile" style={{ "--n": "9" } as CSSProperties} title="Slack"><svg viewBox="0 0 48 48"><path d="M20.5 7a5 5 0 0 1 5 5v7h-7a5 5 0 0 1-5-5 5 5 0 0 1 7-7z" fill="#36C5F0" transform="rotate(90 24 24)"/><path d="M41 20.5a5 5 0 0 1-5 5h-7v-7a5 5 0 0 1 5-5 5 5 0 0 1 7 7z" fill="#2EB67D" transform="rotate(90 24 24)"/><path d="M27.5 41a5 5 0 0 1-5-5v-7h7a5 5 0 0 1 5 5 5 5 0 0 1-7 7z" fill="#ECB22E" transform="rotate(90 24 24)"/><path d="M7 27.5a5 5 0 0 1 5-5h7v7a5 5 0 0 1-5 5 5 5 0 0 1-7-7z" fill="#E01E5A" transform="rotate(90 24 24)"/></svg></div>
-          <div className="logo-tile" style={{ "--n": "10" } as CSSProperties} title="AWS S3"><svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="8" fill="#FF9900"/><text x="24" y="31" textAnchor="middle" fontFamily="Manrope,sans-serif" fontSize="15" fontWeight="800" fill="#fff">S3</text></svg></div>
+          <div className="logo-tile" style={{ "--n": "6" } as CSSProperties} title="Email (SMTP)"><svg viewBox="0 0 48 48"><rect x="7" y="12" width="34" height="25" rx="4" fill="#fff" stroke="#E3E5EA" strokeWidth="1.6"/><path d="M10 16l14 10.5L38 16" fill="none" stroke="#EA4335" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M10 35V17" stroke="#4285F4" strokeWidth="3.2" strokeLinecap="round"/><path d="M38 35V17" stroke="#34A853" strokeWidth="3.2" strokeLinecap="round"/></svg></div>
+          <div className="logo-tile" style={{ "--n": "7" } as CSSProperties} title="Cloudinary"><svg viewBox="0 0 48 48"><path d="M13 36h22a7 7 0 0 0 1.4-13.9A10 10 0 0 0 17 14.5 8 8 0 0 0 13 36z" fill="#3448C5"/></svg></div>
         </div>
-        <div className="center-btn reveal"><a className="btn btn-ghost" href="#pricing" style={{ borderRadius: "10px" }}>Explore Integrations <span style={{ color: "var(--blue2)", fontWeight: "800" }}>↗</span></a></div>
+        <p className="reveal" style={{ textAlign: "center", color: "var(--muted)", fontSize: "13px", fontWeight: "600", marginTop: "26px" }}>More integrations — including Slack and LinkedIn — are coming soon.</p>
+        <div className="center-btn reveal"><a className="btn btn-ghost" href="#footer-demo" style={{ borderRadius: "10px" }}>Request a Demo <span style={{ color: "var(--blue2)", fontWeight: "800" }}>↗</span></a></div>
       </div>
     </section>
 
@@ -810,21 +794,21 @@ export default function Home() {
         <div className="sec-head reveal">
           <div className="eyebrow">Pricing</div>
           <h2>Flexible Plans<br />for Hiring Teams</h2>
-          <div className="toggle-row"><span>Monthly</span><button className="toggle" id="billingToggle" aria-label="Toggle annual billing" onClick={onBilling}></button><span>Annual</span><span className="off">10% OFF</span></div>
+          <p style={{ marginTop: "16px" }}>Billing is not active yet — request a demo and we&rsquo;ll walk you through the plans.</p>
         </div>
         <div className="price-grid">
           <article className="price-card reveal">
             <div className="price-head"><h3>◎ Basic Plan</h3><p>For growing teams hiring on verified evidence.</p></div>
-            <div className="price">$<span className="amount" data-monthly="79" data-annual="71">79</span> <span>/ month</span></div>
-            <ul><li>Unified evidence dashboard</li><li>Real-time verification monitoring</li><li>AI interview &amp; match insights</li></ul>
-            <a className="btn btn-ghost" href="#faq">Upgrade Now</a>
+            <div className="price">Custom <span>pricing — request a demo</span></div>
+            <ul><li>Unified evidence dashboard</li><li>GitHub repository verification</li><li>AI interview &amp; match insights</li></ul>
+            <a className="btn btn-ghost" href="#footer-demo">Request a Demo</a>
           </article>
           <article className="price-card featured reveal d1">
-            <div className="best">BEST VALUE</div>
+            <div className="best">MOST POPULAR</div>
             <div className="price-head"><h3>⬡ Enterprise Plan</h3><p>Advanced verification for scaling hiring organizations.</p></div>
-            <div className="price">$<span className="amount" data-monthly="115" data-annual="103">115</span> <span>/ month</span></div>
-            <ul><li>Rank-fusion matching engine</li><li>Advanced AI interview recommendations</li><li>Dedicated support &amp; custom integrations</li></ul>
-            <a className="btn btn-blue" href="#faq">Upgrade Now</a>
+            <div className="price">Custom <span>pricing — request a demo</span></div>
+            <ul><li>Everything in Basic</li><li>Competency scoring — Coding 50% · Interview 30% · Evidence 20%</li><li>Recruiter pipeline &amp; interview breakdowns</li><li>Dedicated support &amp; custom integrations</li></ul>
+            <a className="btn btn-blue" href="#footer-demo">Request a Demo</a>
           </article>
         </div>
       </div>
@@ -844,10 +828,10 @@ export default function Home() {
           </div>
           <div className="quote-card reveal reveal-right d1">
             <div className="quote-count" id="quoteCount">{`0${qi + 1} / 03`}</div>
-            <p className="quote-text" id="quoteText" style={{ opacity: quoteFading ? 0 : 1, transform: quoteFading ? "translateX(-16px)" : "translateX(0)", transition: "opacity .3s ease, transform .3s ease" }}>{QUOTES[qi].t}</p>
+            <p className="quote-text" id="quoteText" style={{ opacity: quoteFading ? 0 : 1, transform: quoteFading ? "translateX(-16px)" : "translateX(0)", transition: "opacity .3s ease, transform .3s ease" }}>{STATEMENTS[qi].t}</p>
             <div className="quote-foot">
-              <div className="person"><span className="avatar"></span><div><b id="quoteRole">{QUOTES[qi].r}</b><span id="quoteCompany">{QUOTES[qi].c}</span></div></div>
-              <div className="arrows"><button id="prevQuote" aria-label="Previous testimonial" onClick={() => showQuote(qi - 1)}>←</button><button id="nextQuote" aria-label="Next testimonial" onClick={() => showQuote(qi + 1)}>→</button></div>
+              <div className="person"><div><b id="quoteRole">{STATEMENTS[qi].r}</b><span id="quoteCompany">{STATEMENTS[qi].c}</span></div></div>
+              <div className="arrows"><button id="prevQuote" aria-label="Previous statement" onClick={() => showQuote(qi - 1)}>←</button><button id="nextQuote" aria-label="Next statement" onClick={() => showQuote(qi + 1)}>→</button></div>
             </div>
           </div>
         </div>
@@ -886,12 +870,11 @@ export default function Home() {
           <div className="foot-blue">
             <a className="logo" href="#"><span className="logo-mark"><svg viewBox="0 0 24 24" fill="currentColor" width="16"><path d="M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z"/></svg></span>GroundTruth</a>
             <p>Proof over claims, powered by verified evidence.</p>
-            <div className="socials"><a href="#" aria-label="Facebook">f</a><a href="#" aria-label="X">𝕏</a><a href="#" aria-label="Instagram">◎</a><a href="#" aria-label="LinkedIn">in</a></div>
           </div>
           <div>
             <div className="foot-cols">
-              <div><h4>Product</h4><a href="#platform">Evidence Layer</a><a href="#platform">GitHub Verification</a><a href="#platform">AI Interviews</a><a href="#platform">Smart Apply</a><a href="#platform">API Access</a></div>
-              <div><h4>Resources</h4><a href="#integrations">Documentation</a><a href="#integrations">Case Studies</a><a href="#integrations">Blog</a><a href="#integrations">Security</a><a href="#integrations">Status</a></div>
+              <div><h4>Product</h4><a href="#platform">Evidence Layer</a><a href="#platform">GitHub Verification</a><a href="#platform">AI Interviews</a><a href="#platform">Competency Scoring</a><a href="#platform">AI Job Matching</a></div>
+              <div><h4>Get Started</h4><a href="#footer-demo">Request a Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="/auth/login">Sign In</a><a href="/auth/signup">Get Started</a></div>
             </div>
             <p className="copy" style={{ paddingLeft: "10px" }}>© Copyright 2026 GroundTruth</p>
           </div>
