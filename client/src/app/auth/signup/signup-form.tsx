@@ -3,7 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Briefcase, Check, GraduationCap, UserPlus } from "lucide-react";
+import { ArrowRight, Briefcase, Check, GraduationCap, Zap } from "lucide-react";
+import { AuthBrand } from "@/components/auth/AuthBrand";
 import { AuthShell } from "@/components/auth/AuthShell";
 import {
   Alert,
@@ -71,18 +72,19 @@ export default function SignupForm({ initialRole }: { initialRole: SignupRole })
 
   return (
     <AuthShell
-      wide
+      split
       side={
         <>
           <span className="st-nav-label">Already have an account?</span>
-          <Link href="/auth/login" className="st-btn st-btn-outline st-btn-sm">
-            Sign in
+          <Link href="/auth/login" className="st-btn st-btn-blue st-btn-sm">
+            Sign In
           </Link>
         </>
       }
+      brand={<AuthBrand />}
     >
-      <span className="st-card-icon" aria-hidden="true">
-        <UserPlus size={24} />
+      <span className="st-login-logo" aria-hidden="true">
+        <Zap size={26} strokeWidth={2.75} fill="currentColor" />
       </span>
       <p className="st-eyebrow">Create your account</p>
       <h1 className="st-title">
