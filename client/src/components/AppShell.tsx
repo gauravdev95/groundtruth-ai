@@ -1,10 +1,18 @@
-// Shared app shell: the landing page's blurred nav bar over the Stratify
-// gradient, with the signed-in user's avatar on the right. Clicking the
-// avatar opens the account menu (Account / Profile / Dashboard /
-// Applications / Settings / Log out) — the name, role and Log out button
-// never show on the bar itself. The student and recruiter shells are the
-// same layout with different links and menu targets; they delegate here
-// so the markup lives once.
+// Shared app shell. Two modes:
+//
+// - Top-nav mode (`topNav`, the default): the landing page's blurred nav
+//   bar over the Stratify gradient, with links, a search box, the
+//   notification bell, help and the signed-in user's avatar menu. Used
+//   by the recruiter shell (which has no sidebar).
+// - Sidebar-only mode (`topNav={false}`): no horizontal nav at all.
+//   The left sidebar is the only navigation — it carries the brand at
+//   the top and the user card + account menu at the bottom. Used by the
+//   student shell. On mobile the sidebar is a slide-out drawer opened
+//   by a small floating menu button (there is no top bar to hold one).
+//
+// The student and recruiter shells delegate here so the markup lives
+// once; the mode switch is a single prop, so the recruiter layout is
+// untouched by the student change.
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -26,7 +34,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { initialsFor } from "@/lib/auth";
+import { initialsFor, roleLabel } from "@/lib/auth";
 import { useAuth } from "@/lib/auth-context";
 import { fetchMessageThreads, fetchUnreadCount } from "@/lib/api";
 
@@ -49,6 +57,8 @@ export interface ShellSidebarItem {
   icon: LucideIcon;
   exact?: boolean;
   action?: "assistant";
+  /** Show the live unread count badge on this entry. */
+  countBadge?: "messages";
 }
 
 /** Destinations of the avatar account menu. */
@@ -61,17 +71,21 @@ export interface ShellMenu {
 
 export function AppShell({
   wrapperClass,
-  links,
+  links = [],
   menu,
   sidebar,
+  topNav = true,
   onOpenAssistant,
   children,
 }: {
   wrapperClass: string;
-  links: ShellLink[];
+  /** Top-nav links; ignored when `topNav` is false. */
+  links?: ShellLink[];
   menu: ShellMenu;
   /** Sidebar entries; when omitted the shell is top-nav only. */
   sidebar?: ShellSidebarItem[];
+  /** False removes the horizontal nav entirely (sidebar-only shell). */
+  topNav?: boolean;
   /** Called when the sidebar's AI Assistant entry is clicked. */
   onOpenAssistant?: () => void;
   children: ReactNode;
@@ -189,6 +203,20 @@ export function AppShell({
       label: "Applications",
       icon: Briefcase,
     },
+    // Sidebar-only shells have no bell or help icon in a top bar, so
+    // those two destinations live in the account menu instead. The
+    // top-nav shells keep their bell/help buttons and skip these.
+    ...(topNav
+      ? []
+      : [
+          {
+            href: "/account/notifications",
+            label: "Notifications",
+            icon: Bell,
+            dot: notifUnread > 0,
+          },
+          { href: "/contact", label: "Help & contact", icon: CircleHelp },
+        ]),
     { href: menu.settingsHref, label: "Settings", icon: Settings },
   ];
 
@@ -197,141 +225,163 @@ export function AppShell({
     return active ? "st-link" : undefined;
   };
 
+  // The account menu body, rendered either from the top-nav avatar
+  // (top-nav mode) or from the sidebar user card (sidebar-only mode).
+  // `up` opens it above the trigger instead of below it.
+  const accountMenu = (up: boolean) =>
+    menuOpen ? (
+      <div className={`st-menu${up ? " st-menu-up" : ""}`} role="menu">
+        <div className="st-menu-head">
+          <p className="st-menu-label">Account</p>
+          <p className="st-menu-name">{user?.full_name}</p>
+          <p className="st-menu-email">{user?.email}</p>
+        </div>
+        {menuItems.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            role="menuitem"
+            className="st-menu-item"
+            onClick={() => setMenuOpen(false)}
+          >
+            <item.icon size={16} aria-hidden="true" />
+            {item.label}
+            {"dot" in item && item.dot ? (
+              <span className="st-menu-dot" aria-label="Unread notifications" />
+            ) : null}
+          </Link>
+        ))}
+        <div className="st-menu-div" aria-hidden="true" />
+        <button
+          type="button"
+          role="menuitem"
+          className="st-menu-item st-menu-logout"
+          onClick={onLogout}
+          disabled={busy}
+        >
+          <LogOut size={16} aria-hidden="true" /> Log out
+        </button>
+      </div>
+    ) : null;
+
   return (
-    <div className={wrapperClass}>
+    <div className={`${wrapperClass}${topNav ? "" : " st-no-topnav"}`}>
       <span className="st-blob st-blob-a" aria-hidden="true" />
       <span className="st-blob st-blob-b" aria-hidden="true" />
-      <div className="st-nav-wrap">
-        <nav className="st-nav" aria-label="Main">
-          {sidebar ? (
-            <button
-              type="button"
-              className="st-nav-hamburger"
-              aria-label="Open menu"
-              aria-expanded={mobileOpen}
-              onClick={() => setMobileOpen((v) => !v)}
-            >
-              <Menu size={20} aria-hidden="true" />
-            </button>
-          ) : null}
-          <Link href="/" className="st-logo">
-            <span className="st-logo-mark" aria-hidden="true">
-              <Zap size={16} strokeWidth={2.75} fill="currentColor" />
-            </span>
-            GroundTruth
-            <span className="st-logo-badge">AI Recruiter</span>
-          </Link>
-          <div className="st-nav-side">
-            {links.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={["st-nav-link", linkClass(link.href, link.exact)]
-                  .filter(Boolean)
-                  .join(" ")}
+      {topNav ? (
+        <div className="st-nav-wrap">
+          <nav className="st-nav" aria-label="Main">
+            {sidebar ? (
+              <button
+                type="button"
+                className="st-nav-hamburger"
+                aria-label="Open menu"
+                aria-expanded={mobileOpen}
+                onClick={() => setMobileOpen((v) => !v)}
               >
-                <link.icon size={17} aria-hidden="true" />
-                <span className="st-nav-label">{link.label}</span>
-                {link.countBadge === "messages" && msgUnread > 0 ? (
-                  <span
-                    className="st-nav-badge"
-                    aria-label={`${msgUnread} unread messages`}
-                  >
-                    {msgUnread}
-                  </span>
-                ) : null}
-              </Link>
-            ))}
-          </div>
-          {sidebar ? (
-            <form
-              className="st-nav-search"
-              role="search"
-              onSubmit={onSearchSubmit}
-            >
-              <Search size={16} aria-hidden="true" />
-              <input
-                type="search"
-                placeholder="Search jobs, companies…"
-                aria-label="Search jobs"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </form>
-          ) : null}
-          {user ? (
-            <div className="st-nav-actions">
-              <Link
-                href="/account/notifications"
-                className="st-nav-icon-btn"
-                aria-label="Notifications"
-              >
-                <Bell size={19} aria-hidden="true" />
-                {notifUnread > 0 ? (
-                  <span className="st-nav-dot" aria-hidden="true" />
-                ) : null}
-              </Link>
-              <Link
-                href="/contact"
-                className="st-nav-icon-btn"
-                aria-label="Help and contact"
-              >
-                <CircleHelp size={19} aria-hidden="true" />
-              </Link>
-              <div className="st-menu-wrap" ref={menuRef}>
-                <button
-                  type="button"
-                  className="st-avatar-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  aria-label="Account menu"
-                  onClick={() => setMenuOpen((v) => !v)}
+                <Menu size={20} aria-hidden="true" />
+              </button>
+            ) : null}
+            <Link href="/" className="st-logo">
+              <span className="st-logo-mark" aria-hidden="true">
+                <Zap size={16} strokeWidth={2.75} fill="currentColor" />
+              </span>
+              GroundTruth
+              <span className="st-logo-badge">AI Recruiter</span>
+            </Link>
+            <div className="st-nav-side">
+              {links.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={["st-nav-link", linkClass(link.href, link.exact)]
+                    .filter(Boolean)
+                    .join(" ")}
                 >
-                  <span className="st-avatar" aria-hidden="true">
-                    {initialsFor(user.full_name)}
-                  </span>
-                  <ChevronDown
-                    size={16}
-                    aria-hidden="true"
-                    className="st-avatar-chev"
-                  />
-                </button>
-              {menuOpen ? (
-                <div className="st-menu" role="menu">
-                  <div className="st-menu-head">
-                    <p className="st-menu-label">Account</p>
-                    <p className="st-menu-name">{user.full_name}</p>
-                    <p className="st-menu-email">{user.email}</p>
-                  </div>
-                  {menuItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      role="menuitem"
-                      className="st-menu-item"
-                      onClick={() => setMenuOpen(false)}
+                  <link.icon size={17} aria-hidden="true" />
+                  <span className="st-nav-label">{link.label}</span>
+                  {link.countBadge === "messages" && msgUnread > 0 ? (
+                    <span
+                      className="st-nav-badge"
+                      aria-label={`${msgUnread} unread messages`}
                     >
-                      <item.icon size={16} aria-hidden="true" />
-                      {item.label}
-                    </Link>
-                  ))}
-                  <div className="st-menu-div" aria-hidden="true" />
+                      {msgUnread}
+                    </span>
+                  ) : null}
+                </Link>
+              ))}
+            </div>
+            {sidebar ? (
+              <form
+                className="st-nav-search"
+                role="search"
+                onSubmit={onSearchSubmit}
+              >
+                <Search size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="Search jobs, companies…"
+                  aria-label="Search jobs"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </form>
+            ) : null}
+            {user ? (
+              <div className="st-nav-actions">
+                <Link
+                  href="/account/notifications"
+                  className="st-nav-icon-btn"
+                  aria-label="Notifications"
+                >
+                  <Bell size={19} aria-hidden="true" />
+                  {notifUnread > 0 ? (
+                    <span className="st-nav-dot" aria-hidden="true" />
+                  ) : null}
+                </Link>
+                <Link
+                  href="/contact"
+                  className="st-nav-icon-btn"
+                  aria-label="Help and contact"
+                >
+                  <CircleHelp size={19} aria-hidden="true" />
+                </Link>
+                <div className="st-menu-wrap" ref={menuRef}>
                   <button
                     type="button"
-                    role="menuitem"
-                    className="st-menu-item st-menu-logout"
-                    onClick={onLogout}
-                    disabled={busy}
+                    className="st-avatar-btn"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    aria-label="Account menu"
+                    onClick={() => setMenuOpen((v) => !v)}
                   >
-                    <LogOut size={16} aria-hidden="true" /> Log out
+                    <span className="st-avatar" aria-hidden="true">
+                      {initialsFor(user.full_name)}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className="st-avatar-chev"
+                    />
                   </button>
+                  {accountMenu(false)}
                 </div>
-              ) : null}
-            </div>
-            </div>
-          ) : null}
-        </nav>
-      </div>
+              </div>
+            ) : null}
+          </nav>
+        </div>
+      ) : null}
+      {!topNav && sidebar ? (
+        <button
+          type="button"
+          className="st-mobile-menu-btn"
+          aria-label="Open menu"
+          aria-expanded={mobileOpen}
+          onClick={() => setMobileOpen(true)}
+        >
+          <Menu size={20} aria-hidden="true" />
+        </button>
+      ) : null}
       {sidebar ? (
         <div className={`st-body ${collapsed ? "st-body-collapsed" : ""}`}>
           <aside
@@ -347,6 +397,16 @@ export function AppShell({
             >
               <X size={18} aria-hidden="true" />
             </button>
+            {!topNav ? (
+              <Link href="/" className="st-sidebar-brand">
+                <span className="st-logo-mark" aria-hidden="true">
+                  <Zap size={16} strokeWidth={2.75} fill="currentColor" />
+                </span>
+                <span className="st-sidebar-label st-sidebar-brand-name">
+                  GroundTruth AI
+                </span>
+              </Link>
+            ) : null}
             <nav aria-label="Sections">
               {sidebar.map((item) => {
                 const active = item.href
@@ -359,6 +419,14 @@ export function AppShell({
                   <>
                     <item.icon size={18} aria-hidden="true" />
                     <span className="st-sidebar-label">{item.label}</span>
+                    {item.countBadge === "messages" && msgUnread > 0 ? (
+                      <span
+                        className="st-sidebar-badge"
+                        aria-label={`${msgUnread} unread messages`}
+                      >
+                        {msgUnread}
+                      </span>
+                    ) : null}
                   </>
                 );
                 if (item.action === "assistant") {
@@ -388,21 +456,56 @@ export function AppShell({
                 );
               })}
             </nav>
-            <button
-              type="button"
-              className="st-sidebar-toggle"
-              onClick={() => setCollapsed((v) => !v)}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {collapsed ? (
-                <PanelLeftOpen size={18} aria-hidden="true" />
-              ) : (
-                <PanelLeftClose size={18} aria-hidden="true" />
-              )}
-              <span className="st-sidebar-label">
-                {collapsed ? "Expand" : "Collapse"}
-              </span>
-            </button>
+            <div className="st-sidebar-foot">
+              {!topNav && user ? (
+                <div className="st-menu-wrap st-sidebar-user-wrap" ref={menuRef}>
+                  <button
+                    type="button"
+                    className="st-sidebar-user"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    aria-label="Account menu"
+                    onClick={() => setMenuOpen((v) => !v)}
+                  >
+                    <span
+                      className="st-avatar st-sidebar-avatar"
+                      aria-hidden="true"
+                    >
+                      {initialsFor(user.full_name)}
+                    </span>
+                    <span className="st-sidebar-label st-sidebar-user-meta">
+                      <span className="st-sidebar-user-name">
+                        {user.full_name}
+                      </span>
+                      <span className="st-sidebar-user-role">
+                        {roleLabel(user.role)}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className="st-sidebar-label st-avatar-chev"
+                    />
+                  </button>
+                  {accountMenu(true)}
+                </div>
+              ) : null}
+              <button
+                type="button"
+                className="st-sidebar-toggle"
+                onClick={() => setCollapsed((v) => !v)}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen size={18} aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose size={18} aria-hidden="true" />
+                )}
+                <span className="st-sidebar-label">
+                  {collapsed ? "Expand" : "Collapse"}
+                </span>
+              </button>
+            </div>
           </aside>
           {mobileOpen ? (
             <button

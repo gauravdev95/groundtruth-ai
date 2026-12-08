@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Briefcase, CheckCircle2, ChevronDown, Search, XCircle } from "lucide-react";
 import { formatMatchScore, type Application } from "@/lib/api";
@@ -48,6 +48,99 @@ function statusChip(status: string): string {
   if (status === "offer") return "st-chip st-chip-green";
   if (status === "rejected" || status === "withdrawn") return "st-chip gt-chip-muted";
   return "st-chip st-chip-blue";
+}
+
+/** Status breakdown donut: real counts per status, drawn as SVG ring
+ *  segments. Only statuses that actually occur are shown. */
+const DONUT_ORDER = [
+  { status: "reviewing", label: "Reviewing", color: "#394bff" },
+  { status: "interview", label: "Interview", color: "#7655f5" },
+  { status: "offer", label: "Offer", color: "#16a34a" },
+  { status: "rejected", label: "Rejected", color: "#f97316" },
+  { status: "applied", label: "Applied", color: "#94a3b8" },
+  { status: "withdrawn", label: "Withdrawn", color: "#cbd5e1" },
+] as const;
+
+function StatusDonut({ applications }: { applications: Application[] }) {
+  const [mounted, setMounted] = useState(false);
+  const reduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  useEffect(() => {
+    if (reduced) {
+      setMounted(true);
+      return;
+    }
+    const raf = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(raf);
+  }, [reduced]);
+
+  const total = applications.length;
+  const counts = new Map<string, number>();
+  for (const a of applications) {
+    counts.set(a.status, (counts.get(a.status) ?? 0) + 1);
+  }
+  const parts = DONUT_ORDER.filter((p) => (counts.get(p.status) ?? 0) > 0).map(
+    (p) => ({ ...p, count: counts.get(p.status) ?? 0 }),
+  );
+
+  const R = 56;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = parts.map((p) => {
+    const len = (p.count / total) * C;
+    const seg = { ...p, len, start: offset };
+    offset += len;
+    return seg;
+  });
+
+  return (
+    <div className="gt-donut-wrap">
+      <svg
+        className="gt-donut"
+        viewBox="0 0 140 140"
+        role="img"
+        aria-label={`${total} applications: ${parts
+          .map((p) => `${p.count} ${p.label.toLowerCase()}`)
+          .join(", ")}`}
+      >
+        <circle cx="70" cy="70" r={R} className="gt-donut-track" />
+        <g transform="rotate(-90 70 70)">
+          {segments.map((s) => (
+            <circle
+              key={s.status}
+              cx="70"
+              cy="70"
+              r={R}
+              className="gt-donut-seg"
+              stroke={s.color}
+              strokeDasharray={`${mounted ? s.len : 0} ${C}`}
+              strokeDashoffset={-s.start}
+            />
+          ))}
+        </g>
+        <text x="70" y="66" textAnchor="middle" className="gt-donut-num">
+          {total}
+        </text>
+        <text x="70" y="86" textAnchor="middle" className="gt-donut-cap">
+          Applications
+        </text>
+      </svg>
+      <ul className="gt-donut-legend">
+        {parts.map((p) => (
+          <li key={p.status}>
+            <span
+              className="gt-donut-dot"
+              style={{ background: p.color }}
+              aria-hidden="true"
+            />
+            {p.label}
+            <strong>{p.count}</strong>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function Journey({ status }: { status: string }) {
@@ -159,6 +252,7 @@ export function ApplicationTracker({
         </div>
       ) : (
         <>
+          <StatusDonut applications={applications} />
           <div className="gt-tracker-list">
             {shown.map((a) => (
               <ApplicationCard key={a.id} app={a} />

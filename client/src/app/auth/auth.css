@@ -158,6 +158,36 @@
 .st-sidebar-backdrop { display: none; }
 .st-sidebar-close { display: none; }
 
+/* ── Sidebar-only shell (student; no top nav) ── */
+/* The sidebar fills the viewport height and carries the brand at the
+   top and the user card + account menu at the bottom. */
+.st-no-topnav .st-body { min-height: 100vh; min-height: 100dvh; }
+.st-no-topnav .st-sidebar { top: 0; height: 100vh; height: 100dvh; }
+.st-sidebar-brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 14px; margin-bottom: 8px; border-bottom: 1px solid #eef0f7; color: var(--ink); font-size: 17px; font-weight: 800; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.st-sidebar-brand .st-logo-mark { flex: none; }
+.st-sidebar-brand-name { overflow: hidden; text-overflow: ellipsis; }
+.st-sidebar-item { position: relative; }
+.st-sidebar-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 800; display: inline-grid; place-items: center; }
+.st-sidebar-foot { margin-top: auto; display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid #eef0f7; }
+.st-sidebar-foot .st-sidebar-toggle { margin-top: 0; }
+.st-sidebar-user { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 12px; background: none; cursor: pointer; text-align: left; color: var(--ink); }
+.st-sidebar-user:hover { background: #f4f5fa; }
+.st-sidebar-avatar { width: 36px; height: 36px; font-size: 13px; flex: none; }
+.st-sidebar-user-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.st-sidebar-user-name { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-sidebar-user-role { font-size: 12px; font-weight: 600; color: var(--muted); }
+.st-sidebar-user-wrap .st-menu { min-width: 0; width: 100%; }
+.st-menu-up { top: auto; bottom: calc(100% + 8px); }
+.st-menu-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-left: auto; flex: none; }
+.st-mobile-menu-btn { display: none; }
+/* Collapsed (icon-only) sidebar: brand and user card shrink to the icon,
+   and the account menu opens as a fixed panel beside the rail (it cannot
+   live inside the 68px rail). */
+.st-body-collapsed .st-sidebar-brand { justify-content: center; padding: 4px 0 14px; }
+.st-body-collapsed .st-sidebar-user { justify-content: center; padding: 8px 0; }
+.st-body-collapsed .st-sidebar-user-wrap .st-menu { position: fixed; left: 78px; bottom: 12px; top: auto; width: 240px; }
+.st-body-collapsed .st-sidebar-badge { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+
 /* ── Layout + card ── */
 .st-main { position: relative; z-index: 2; max-width: 1180px; margin: 0 auto; padding: 56px 22px 80px; display: flex; flex-direction: column; align-items: center; }
 .st-card {
@@ -320,6 +350,11 @@
   .st-sidebar-close { display: inline-grid; place-items: center; align-self: flex-end; width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; color: #4b5563; cursor: pointer; margin-bottom: 6px; }
   .st-sidebar-close:hover { background: #f4f5fa; color: var(--ink); }
   .st-sidebar-toggle { display: none; }
+  /* Sidebar-only shell: no top bar holds a hamburger, so a small
+     floating menu button opens the drawer; the page gets top room for
+     it so it never covers the heading. */
+  .st-no-topnav .st-mobile-menu-btn { display: grid; place-items: center; position: fixed; top: 12px; left: 12px; z-index: 60; width: 40px; height: 40px; border: 1px solid #e6e6f0; border-radius: 12px; background: #fff; box-shadow: 0 4px 14px rgba(17, 24, 39, 0.12); color: var(--ink); cursor: pointer; }
+  .st-no-topnav .st-page { padding-top: 64px; }
   .st-logo { font-size: 18px; }
   .st-nav-side { font-size: 13px; }
   .st-nav-side .st-nav-label { display: none; }
