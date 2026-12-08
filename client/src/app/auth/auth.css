@@ -331,4 +331,196 @@
 
 @media (prefers-reduced-motion: reduce) {
   .st-card, .st-empty, .st-role-check, .st-success-ring { animation: none !important; }
+  /* Split login page: every new animation off, final states shown. */
+  .st-brand-title .w, .st-v-card, .st-v-bolt, .st-login-logo, .st-orb, .st-v-dot,
+  .st-v-pulse, .st-brand-eyebrow, .st-brand-sub, .st-benefits { animation: none !important; }
+  .st-brand-title .w { opacity: 1 !important; transform: none !important; }
+  .st-v-card { opacity: 1 !important; transform: none !important; }
+  .st-role-ind { transition: none !important; }
+}
+
+/* ── Split login layout (login page only) ─────────────────────────────
+   Reference-inspired two-column auth: branding on the left, a glass
+   login card on the right, over a white / lavender / electric-blue
+   gradient with slow ambient orbs. Reuses the tokens, buttons, inputs
+   and alerts above; nothing here touches the centered auth pages. */
+
+.st-auth-split {
+  background:
+    radial-gradient(720px 480px at 88% -10%, rgba(118, 85, 245, 0.16), transparent 65%),
+    radial-gradient(640px 460px at -8% 108%, rgba(47, 75, 255, 0.14), transparent 65%),
+    linear-gradient(180deg, #ffffff 0%, #f5f5fd 46%, #eef0ff 78%, #f7f7fc 100%);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Slow ambient orbs behind the split content. */
+.st-orb { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; }
+.st-orb-a { width: 420px; height: 420px; background: rgba(47, 75, 255, 0.16); top: -120px; left: -80px; animation: st-orb-float 26s ease-in-out infinite alternate; }
+.st-orb-b { width: 380px; height: 380px; background: rgba(118, 85, 245, 0.15); bottom: -100px; right: -60px; animation: st-orb-float 26s ease-in-out -9s infinite alternate; }
+.st-orb-c { width: 300px; height: 300px; background: rgba(47, 75, 255, 0.1); top: 38%; left: 44%; animation: st-orb-float 26s ease-in-out -18s infinite alternate; }
+@keyframes st-orb-float { from { transform: translate(0, 0); } to { transform: translate(24px, -16px); } }
+
+/* Plain minimal header (no floating bar): logo left, side links right. */
+.st-split-nav-wrap { position: relative; z-index: 5; padding: 18px 28px 0; }
+.st-split-nav { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.st-split-nav .st-logo { font-size: 21px; }
+.st-split-nav .st-logo-mark { width: 32px; height: 32px; border-radius: 9px; }
+
+/* Two columns: brand left, glass card right. */
+.st-split {
+  position: relative; z-index: 2; flex: 1; width: 100%; max-width: 1180px;
+  margin: 0 auto; padding: 28px 28px 56px;
+  display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 48px; align-items: center;
+}
+.st-brand { min-width: 0; }
+.st-card-glass {
+  width: 100%; max-width: 520px; justify-self: center;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 24px 60px rgba(30, 43, 218, 0.12), 0 2px 10px rgba(8, 8, 10, 0.04);
+  animation: st-fade-up 0.7s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.st-card-glass .st-btn-blue:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(47, 75, 255, 0.4); }
+.st-card-glass .st-btn:active { transform: translateY(0) scale(0.98); }
+.st-card-glass .st-foot a { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── Brand panel ── */
+.st-brand-eyebrow {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: rgba(255, 255, 255, 0.7); border: 1px solid #e3e6fb;
+  border-radius: 999px; padding: 8px 15px;
+  color: var(--blue2); font-size: 13px; font-weight: 800; letter-spacing: 0.01em;
+  box-shadow: 0 6px 18px rgba(47, 75, 255, 0.08);
+  animation: st-fade-up 0.6s 0.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.st-brand-eyebrow svg { color: var(--blue2); }
+.st-brand-title {
+  font-size: clamp(40px, 4.6vw, 58px); font-weight: 800; margin-top: 20px;
+  letter-spacing: -0.03em; line-height: 1.04;
+}
+.st-brand-title .st-line { display: block; }
+.st-brand-title .w { display: inline-block; margin-right: 0.24em; animation: st-w-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(0.15s + var(--i) * 90ms); }
+.st-brand-title .w:last-child { margin-right: 0; }
+@keyframes st-w-in { from { opacity: 0; transform: translateY(0.45em); } to { opacity: 1; transform: none; } }
+.st-brand-title .w.grad {
+  background: linear-gradient(90deg, #2f4bff, #7c8cff 55%, #2f4bff);
+  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+  animation: st-w-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both, st-grad-sweep 1.6s ease 0.9s both;
+  animation-delay: calc(0.15s + var(--i) * 90ms), 0.9s;
+}
+@keyframes st-grad-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+.st-brand-sub {
+  color: var(--muted); font-size: 16.5px; line-height: 1.65; font-weight: 500;
+  max-width: 520px; margin-top: 18px;
+  animation: st-fade-up 0.6s 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Verification visual ── */
+.st-visual { position: relative; width: 100%; max-width: 560px; aspect-ratio: 560 / 300; margin: 30px auto 0; }
+.st-v-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.st-v-line { stroke: #c7cef5; stroke-width: 1.5; opacity: 0.7; vector-effect: non-scaling-stroke; }
+.st-v-pulse {
+  stroke: var(--blue2); stroke-width: 2; vector-effect: non-scaling-stroke;
+  stroke-dasharray: 10 90;
+  animation: st-v-travel 2.8s linear infinite;
+  filter: drop-shadow(0 0 4px rgba(47, 75, 255, 0.55));
+}
+@keyframes st-v-travel { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+.st-v-dot {
+  position: absolute; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--blue2); opacity: 0.35;
+  animation: st-v-dot-float 6s ease-in-out infinite alternate;
+}
+@keyframes st-v-dot-float { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
+.st-v-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
+.st-v-bolt {
+  width: 72px; height: 72px; border-radius: 20px; display: grid; place-items: center;
+  background: linear-gradient(145deg, #4a6bff, var(--blue)); color: #fff;
+  box-shadow: 0 16px 34px rgba(30, 43, 218, 0.35);
+  animation: st-bolt-pulse 3.4s ease-in-out infinite;
+}
+@keyframes st-bolt-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 16px 34px rgba(30, 43, 218, 0.35), 0 0 0 0 rgba(47, 75, 255, 0.28); }
+  50% { transform: scale(1.05); box-shadow: 0 16px 34px rgba(30, 43, 218, 0.35), 0 0 26px 5px rgba(47, 75, 255, 0.22); }
+}
+.st-v-card {
+  position: absolute; z-index: 1; display: flex; align-items: center; gap: 9px;
+  background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 14px; padding: 10px 13px;
+  font-size: 13.5px; font-weight: 700; color: var(--ink); white-space: nowrap;
+  box-shadow: 0 12px 28px rgba(8, 8, 10, 0.08);
+  animation: st-v-float 5s ease-in-out infinite alternate;
+}
+@keyframes st-v-float { from { transform: translateY(-4px); } to { transform: translateY(5px); } }
+.st-v-card.v-tl { left: 0; top: 6px; }
+.st-v-card.v-tr { right: 0; top: 6px; }
+.st-v-card.v-bl { left: 0; bottom: 6px; }
+.st-v-card.v-br { right: 0; bottom: 6px; }
+.st-v-ic { width: 30px; height: 30px; flex: none; border-radius: 9px; background: var(--blue-soft); color: var(--blue2); display: grid; place-items: center; }
+.st-v-check { width: 18px; height: 18px; flex: none; border-radius: 50%; background: #dcfce7; color: #16a34a; display: grid; place-items: center; }
+
+/* ── Benefits row ── */
+.st-benefits {
+  display: flex; margin-top: 32px; padding-top: 22px;
+  border-top: 1px solid rgba(162, 169, 196, 0.25);
+  animation: st-fade-up 0.6s 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.st-benefit { flex: 1; display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.st-benefit + .st-benefit { border-left: 1px solid rgba(162, 169, 196, 0.25); padding-left: 18px; margin-left: 18px; }
+.st-benefit svg { color: var(--blue2); flex-shrink: 0; margin-top: 2px; }
+.st-benefit strong { display: block; font-size: 14px; font-weight: 800; letter-spacing: -0.01em; }
+.st-benefit span { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+
+/* ── Login card ── */
+.st-login-logo {
+  width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center;
+  background: linear-gradient(145deg, #4a6bff, var(--blue)); color: #fff; margin-bottom: 18px;
+  box-shadow: 0 12px 26px rgba(30, 43, 218, 0.35);
+  animation: st-logo-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both, st-bolt-pulse 3.4s ease-in-out 0.6s infinite;
+}
+@keyframes st-logo-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+.st-login-title { font-size: 30px; font-weight: 800; }
+.st-login-title .blue { color: var(--blue2); }
+
+/* ── Role tabs (Student / Recruiter) with a sliding indicator ── */
+.st-role-tabs {
+  position: relative; display: flex; background: #f4f5fa;
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px;
+}
+.st-role-ind {
+  position: absolute; top: 4px; left: 4px; width: calc(50% - 4px); height: calc(100% - 8px);
+  background: #fff; border-radius: 999px; box-shadow: 0 4px 14px rgba(8, 8, 10, 0.08);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.st-role-tabs button {
+  position: relative; z-index: 1; flex: 1; display: inline-flex; align-items: center;
+  justify-content: center; gap: 8px; min-height: 42px; border: 0; background: none;
+  font-size: 14px; font-weight: 700; color: var(--muted); cursor: pointer; border-radius: 999px;
+}
+.st-role-tabs button.active { color: var(--blue); }
+.st-role-tabs button:focus-visible { outline: 2px solid var(--blue2); outline-offset: 2px; }
+
+/* ── Split responsive ── */
+@media (max-width: 1024px) {
+  .st-split { grid-template-columns: 1fr; gap: 30px; padding: 20px 20px 48px; }
+  .st-brand { text-align: center; max-width: 640px; margin: 0 auto; }
+  .st-brand-sub { margin-left: auto; margin-right: auto; }
+  .st-visual { display: none; }
+  .st-orb-c { display: none; }
+  .st-benefits { text-align: left; }
+  .st-card-glass { justify-self: center; }
+}
+@media (max-width: 640px) {
+  .st-split-nav-wrap { padding: 12px 16px 0; }
+  .st-split { padding: 16px 16px 40px; gap: 22px; }
+  .st-brand-title { font-size: clamp(32px, 9vw, 40px); }
+  .st-brand-sub { font-size: 15px; }
+  .st-benefits { flex-direction: column; gap: 14px; }
+  .st-benefit + .st-benefit { border-left: none; padding-left: 0; margin-left: 0; }
+  .st-orb-a, .st-orb-b { width: 260px; height: 260px; }
+  .st-card-glass { padding: 26px 20px; border-radius: 20px; }
 }

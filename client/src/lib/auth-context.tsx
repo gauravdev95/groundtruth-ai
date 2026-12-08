@@ -16,8 +16,10 @@ import {
   login as apiLogin,
   logout as apiLogout,
   register as apiRegister,
+  roleLabel,
   setToken,
   type AuthUser,
+  type DbRole,
   type RegisterInput,
 } from "@/lib/auth";
 import { warnIfApiMisconfigured } from "@/lib/api-config";
@@ -26,7 +28,19 @@ interface AuthContextValue {
   user: AuthUser | null;
   /** True while the stored token (if any) is being checked on load. */
   loading: boolean;
-  login: (email: string, password: string) => Promise<AuthUser>;
+  /**
+   * Sign in with email + password. `expectedRole` (the login page's
+   * Student / Recruiter tab) is checked BEFORE any session is stored:
+   * when the account's stored role doesn't match the tab, the sign-in
+   * is refused with a plain message and nothing is stored, so the user
+   * is never dropped on the wrong dashboard. Admins aren't a tab, so
+   * they always pass through.
+   */
+  login: (
+    email: string,
+    password: string,
+    expectedRole?: DbRole,
+  ) => Promise<AuthUser>;
   signup: (input: RegisterInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
@@ -60,12 +74,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user: authed, token } = await apiLogin(email, password);
-    setToken(token);
-    setUser(authed);
-    return authed;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string, expectedRole?: DbRole) => {
+      const { user: authed, token } = await apiLogin(email, password);
+      if (
+        expectedRole &&
+        authed.role !== expectedRole &&
+        authed.role !== "admin"
+      ) {
+        // Refuse before storing anything: the password was right, so
+        // naming the account's real role leaks nothing to an attacker.
+        throw new Error(
+          `This account is registered as a ${roleLabel(authed.role)}. Switch to the ${roleLabel(authed.role)} tab to sign in.`,
+        );
+      }
+      setToken(token);
+      setUser(authed);
+      return authed;
+    },
+    [],
+  );
 
   const signup = useCallback(async (input: RegisterInput) => {
     const { user: authed, token } = await apiRegister(input);
