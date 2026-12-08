@@ -44,10 +44,15 @@ section{padding:84px 0 20px}
 @keyframes introMark{0%{transform:scale(1) rotate(0)}22%{transform:scale(.76) rotate(-16deg)}52%{transform:scale(1.16) rotate(7deg)}78%{transform:scale(.96) rotate(-2deg)}100%{transform:scale(1) rotate(0)}}
 @keyframes introOut{to{transform:translateY(-101%);visibility:hidden}}
 
-/* HERO headline — letter-by-letter stagger (letters split by JS; line mask kept as fallback) */
-.hero h1.split .inner{animation:none}
-.hero h1 .ch{display:inline-block;opacity:0;transform:translateY(.55em) rotate(5deg);animation:chIn .5s cubic-bezier(.22,1,.36,1) forwards;animation-delay:calc(2.5s + var(--i)*34ms)}
-@keyframes chIn{to{opacity:1;transform:translateY(0) rotate(0)}}
+/* HERO headline — word-by-word stagger (words split by JS; the line mask
+   still reveals each line in turn). "Prove Them" words get a blue
+   gradient that sweeps in once. Base state is fully visible, so with
+   reduced motion (animation off) the headline simply shows. */
+.hero h1 .w{display:inline-block;margin-right:.26em;animation:wIn .6s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(2.55s + var(--i)*130ms)}
+.hero h1 .w:last-child{margin-right:0}
+@keyframes wIn{from{opacity:0;transform:translateY(.45em)}to{opacity:1;transform:none}}
+.hero h1 .w.grad{background:linear-gradient(90deg,#2F4BFF,#7C8CFF 55%,#2F4BFF);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:wIn .6s cubic-bezier(.22,1,.36,1) both,gradSweep 1.6s ease 3.3s both;animation-delay:calc(2.55s + var(--i)*130ms),3.3s}
+@keyframes gradSweep{from{background-position:100% 0}to{background-position:0% 0}}
 
 /* NAV — reference: a wide, lightly-rounded bar (not a pill); logo bolt stands
    alone with no box; Sign In is a pale grey block, Get Started a blue block. */
@@ -81,14 +86,53 @@ section{padding:84px 0 20px}
 .hero h1 .line:nth-child(2) .inner{animation-delay:2.62s}
 @keyframes lineUp{from{transform:translateY(110%);opacity:0}to{transform:none;opacity:1}}
 @keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-.bolt-tile{display:inline-grid;place-items:center;width:.92em;height:.92em;border-radius:.22em;background:linear-gradient(145deg,#4A6BFF,var(--blue));color:#fff;vertical-align:-.08em;margin:0 .06em;box-shadow:0 12px 26px rgba(30,43,218,.35);animation:pop .6s 3.05s cubic-bezier(.34,1.56,.64,1) both,pulse 2.6s ease-in-out 3.8s infinite}
+.bolt-tile{display:inline-grid;place-items:center;width:.92em;height:.92em;border-radius:.22em;background:linear-gradient(145deg,#4A6BFF,var(--blue));color:#fff;vertical-align:-.08em;margin:0 .06em;box-shadow:0 12px 26px rgba(30,43,218,.35);animation:pop .6s 3.05s cubic-bezier(.34,1.56,.64,1) both,boltGlow 3.4s ease-in-out 3.8s infinite}
 @keyframes pop{from{transform:scale(.4) rotate(-10deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
+/* Gentle glow + scale pulse on the lightning mark — a slow breathe, never a flash. */
+@keyframes boltGlow{0%,100%{transform:scale(1);box-shadow:0 12px 26px rgba(30,43,218,.35),0 0 0 0 rgba(47,75,255,.28)}50%{transform:scale(1.05);box-shadow:0 12px 26px rgba(30,43,218,.35),0 0 26px 4px rgba(47,75,255,.22)}}
+.nav .logo-mark{animation:logoGlow 3.4s ease-in-out 4.2s infinite}
+@keyframes logoGlow{0%,100%{filter:drop-shadow(0 0 0 rgba(47,75,255,0))}50%{filter:drop-shadow(0 0 6px rgba(47,75,255,.45))}}
 .hero-mid{position:relative;max-width:1180px;margin:0 auto}
 .hero-sub{color:var(--muted);font-size:16.5px;line-height:1.55;font-weight:500;max-width:480px;margin:24px auto 0;animation:fadeUp .7s 3.1s ease both;position:relative;z-index:2}
-.hero-cta{display:flex;gap:12px;justify-content:center;margin-top:26px;flex-wrap:wrap;animation:riseIn .7s 3.25s cubic-bezier(.22,1,.36,1) both;position:relative;z-index:2}
-@keyframes riseIn{from{transform:translateY(18px)}to{transform:none}}
-.hero-cta .btn{padding:0 24px;min-height:48px;border-radius:9px}
-.play{width:20px;height:20px;border-radius:50%;border:1.6px solid #C9C9D6;display:grid;place-items:center;font-size:9px;padding-left:2px}
+/* HERO background — three soft blurred orbs drifting very slowly behind the
+   content (white / light-lavender / blue). Extremely subtle; they sit
+   still with reduced motion. */
+.hero-orbs{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.orb{position:absolute;border-radius:50%;filter:blur(64px);opacity:.45;animation:orbFloat 24s ease-in-out infinite alternate}
+.orb-1{width:340px;height:340px;left:-70px;top:-40px;background:radial-gradient(circle,rgba(47,75,255,.20),transparent 70%)}
+.orb-2{width:300px;height:300px;right:-40px;top:120px;background:radial-gradient(circle,rgba(118,85,245,.16),transparent 70%);animation-delay:-8s}
+.orb-3{width:260px;height:260px;left:38%;bottom:-140px;background:radial-gradient(circle,rgba(47,75,255,.13),transparent 70%);animation-delay:-16s}
+@keyframes orbFloat{from{transform:translate(0,0)}to{transform:translate(26px,-18px)}}
+.hero>*:not(.hero-orbs){position:relative;z-index:1}
+
+/* EVIDENCE FLOW — GitHub Repository → Coding Challenge → AI Interview →
+   Verified Competency. Steps light up blue one by one; the connecting
+   line fills progressively and a small light dot travels along it.
+   Base state is the finished state, so with reduced motion the flow
+   simply shows complete. */
+.flow{display:flex;align-items:center;gap:10px;max-width:780px;margin:36px auto 0;position:relative;z-index:2}
+.flow-step{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #E9EAF2;border-radius:999px;padding:7px 14px 7px 7px;font-size:12.5px;font-weight:700;white-space:nowrap;box-shadow:0 8px 20px rgba(8,8,10,.05);animation:flowStep .6s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(3.9s + var(--i)*.45s)}
+@keyframes flowStep{from{opacity:0;transform:translateY(10px) scale(.96);border-color:#E9EAF2;background:#fff}to{opacity:1;transform:none;border-color:#C9D1FF;background:#F4F5FF}}
+.flow-icon{width:26px;height:26px;flex:none;border-radius:50%;background:var(--blue2);color:#fff;display:grid;place-items:center;font-size:13px;animation:flowIcon .5s cubic-bezier(.34,1.56,.64,1) both;animation-delay:calc(4s + var(--i)*.45s)}
+@keyframes flowIcon{from{transform:scale(.6);background:#EEF0FF;color:var(--blue2)}to{transform:scale(1);background:var(--blue2);color:#fff}}
+.flow-conn{flex:1;min-width:24px;height:2px;background:#E4E6F5;border-radius:2px;position:relative;overflow:hidden}
+.flow-conn i{position:absolute;inset:0;background:linear-gradient(90deg,#2F4BFF,#7C8CFF);transform:scaleX(1);transform-origin:left center;animation:flowLine .7s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(4.15s + var(--i)*.45s)}
+@keyframes flowLine{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.flow-dot{position:absolute;top:50%;left:0;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#2F4BFF;box-shadow:0 0 0 4px rgba(47,75,255,.15);opacity:0;animation:flowDot .8s ease-in-out both;animation-delay:calc(4.15s + var(--i)*.45s)}
+@keyframes flowDot{0%{left:0;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:calc(100% - 8px);opacity:0}}
+
+/* HERO CTAs — staggered entrance, hover lift + blue glow, press effect,
+   and a sliding arrow on the secondary button. */
+.hero-cta{display:flex;gap:12px;justify-content:center;margin-top:26px;flex-wrap:wrap;position:relative;z-index:2}
+.hero-cta .btn{padding:0 24px;min-height:48px;border-radius:9px;animation:ctaIn .7s cubic-bezier(.22,1,.36,1) both}
+.hero-cta .btn:first-child{animation-delay:3.25s}
+.hero-cta .btn:last-child{animation-delay:3.42s}
+@keyframes ctaIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.hero-cta .btn-blue:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(47,75,255,.42)}
+.hero-cta .btn:active{transform:translateY(0) scale(.97)}
+.cta-arrow{display:inline-block;transition:transform .25s ease}
+.hero-cta .btn-ghost:hover .cta-arrow{transform:translateX(4px)}
+.btn:focus-visible,.nav-links a:focus-visible,.faq-q:focus-visible,.menu-btn:focus-visible,.logo:focus-visible{outline:2px solid var(--blue2);outline-offset:2px}
 /* Ghost UI flanking the sub-text, exactly as in the reference: very faint,
    washed-out workflow pieces on the left and a pale Performance card on the
    right — decoration, not solid notification cards. */
@@ -111,14 +155,15 @@ section{padding:84px 0 20px}
 .gp-live b{color:#111;font-weight:800}
 .gp-row{margin-top:12px;font-size:9.5px;color:#B4B7C4}
 .gp-badge{display:inline-block;margin-top:10px;font-size:8.5px;font-weight:700;color:#8E92A3;background:#F1F1F6;border:1px solid #E6E7EE;border-radius:5px;padding:3px 7px;letter-spacing:.06em}
-.faint-nums{position:absolute;right:7%;bottom:10px;color:#C2C5D4;font-weight:600;display:flex;gap:20px;font-size:15px;z-index:2;animation:fadeUp .7s 3.55s ease both}
-.hero-bottom{max-width:1180px;margin:44px auto 0;background:linear-gradient(180deg,rgba(238,240,255,0) 0%,#EDEFFB 88%);border-top:1px solid rgba(162,169,196,.22);padding:28px 12px 36px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.faint-nums{position:absolute;right:7%;bottom:10px;color:#C2C5D4;font-weight:600;display:flex;gap:20px;font-size:15px;z-index:2;animation:fadeUp .7s 5.5s ease both}
+.hero-bottom{max-width:1180px;margin:44px auto 0;background:linear-gradient(180deg,rgba(238,240,255,0) 0%,#EDEFFB 88%);border-top:1px solid rgba(162,169,196,.22);padding:28px 12px 36px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;animation:heroBottomIn .7s ease 5.4s both}
+@keyframes heroBottomIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .stat{text-align:left}.stat strong{font-family:"Plus Jakarta Sans";font-size:28px;display:flex;gap:8px;align-items:center}
 .stat strong i{font-style:normal;width:30px;height:30px;border-radius:8px;background:#EEF0FF;display:grid;place-items:center;font-size:14px}
 .stat>span{color:var(--muted);font-size:12px;font-weight:600;display:block;margin-top:4px}
 .stat strong span{font-size:28px;color:var(--ink)}
 .logos{display:flex;gap:38px;align-items:center;color:#8F8F9B;font-weight:800;font-size:19px;flex-wrap:wrap;justify-content:center}
-.logos span{opacity:0;animation:fadeUp .6s 3.35s ease both}.logos span:nth-child(2){animation-delay:3.48s}.logos span:nth-child(3){animation-delay:3.61s}
+.logos span{opacity:0;animation:fadeUp .6s 5.6s ease both}.logos span:nth-child(2){animation-delay:5.73s}.logos span:nth-child(3){animation-delay:5.86s}
 
 /* DASHBOARD */
 .dash{max-width:1060px;margin:38px auto 0;background:#fff;border:1px solid #E9E9F2;border-radius:20px;box-shadow:0 30px 80px rgba(30,43,218,.10);overflow:hidden;text-align:left}
@@ -129,11 +174,16 @@ section{padding:84px 0 20px}
 .dash-top .spacer{flex:1}.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#FFB38A,#FF7A9E);display:inline-block;vertical-align:middle}
 .dash-body{display:grid;grid-template-columns:168px 1fr}
 .sidebar{border-right:1px solid #EFEFF5;padding:16px 12px;font-size:12px;color:var(--muted);font-weight:600}
-.sidebar div{padding:8px 10px;border-radius:8px;margin-bottom:2px}.sidebar .active{background:#EEF0FF;color:var(--blue);font-weight:800}
+.sidebar div{padding:8px 10px;border-radius:8px;margin-bottom:2px;transition:background .2s ease,color .2s ease,transform .2s ease}
+.sidebar div:hover{background:#F4F5FF;transform:translateX(2px)}
+.sidebar .active{background:#EEF0FF;color:var(--blue);font-weight:800}
 .sidebar small{display:block;letter-spacing:.12em;font-size:9px;margin:14px 10px 6px;color:#B6B9C9}
 .dash-main{padding:20px}
 .dash-main h3{font-size:20px;letter-spacing:-.02em}.dash-main>p{color:var(--muted);font-size:12px;margin-top:4px}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+/* Overview stat cards: only Match Score and Interview Score remain —
+   two balanced columns, centred. Values still come from the same
+   sample data. */
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;max-width:640px;margin:18px auto 0}
 .kpi{border:1px solid #EFEFF5;border-radius:14px;padding:14px;min-width:0}
 .kpi label{font-size:11px;color:var(--muted);font-weight:700;display:flex;gap:6px;align-items:center}
 .kpi strong{font-family:"Plus Jakarta Sans";font-size:24px;display:block;margin-top:6px}
@@ -179,7 +229,11 @@ section{padding:84px 0 20px}
 .logo-grid{max-width:500px;margin:44px auto 0;display:flex;flex-wrap:wrap;justify-content:center;gap:16px;position:relative}
 .logo-tile{background:#fff;border:1px solid rgba(233,234,244,.9);border-radius:14px;width:68px;height:68px;display:grid;place-items:center;box-shadow:0 12px 26px rgba(43,54,160,.08);transition:.2s}
 .logo-tile svg{width:36px;height:36px;display:block}
-.logo-tile:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
+.logo-tile:hover{transform:translateY(-4px);box-shadow:0 12px 26px rgba(43,54,160,.08),0 0 0 3px rgba(47,75,255,.12)}
+/* Dashboard preview panels reveal one after the other once the card scrolls in. */
+.dash.in .dash-grid .panel{animation:panelIn .6s cubic-bezier(.22,1,.36,1) backwards}
+.dash.in .dash-grid .panel:last-child{animation-delay:.12s}
+@keyframes panelIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .center-btn{text-align:center;margin-top:34px;position:relative}
 .center-btn .btn{min-height:46px;padding:0 22px;font-size:13.5px;box-shadow:0 10px 24px rgba(43,54,160,.10)}
 
@@ -301,6 +355,10 @@ footer{padding:70px 0 26px}
   .foot{grid-template-columns:minmax(0,1fr)}.foot>*{min-width:0}
   .logo-tile{width:58px;height:58px}.logo-tile svg{width:30px;height:30px}
   .ghost{display:none}
+  /* Evidence flow: on small screens the connectors hide and the four
+     step pills wrap into a centred 2×2 grid. */
+  .flow{flex-wrap:wrap;justify-content:center;gap:8px;margin-top:28px}
+  .flow-conn{display:none}
   .faint-nums{position:static;justify-content:center;margin-top:16px}
   .hero-bottom{justify-content:center;text-align:center}.stat{text-align:center}
   .big-card p{margin-top:16px} section{padding-top:60px}
@@ -308,8 +366,8 @@ footer{padding:70px 0 26px}
   .dash-top .search,.dash-top .btn{display:none}.dash-top{flex-wrap:wrap}
 }
 @media(max-width:360px){
-  /* Hero headline is letter-by-letter spans, so at 320px a long word can
-     break mid-word. Shrink the headline just enough to keep each
+  /* Hero headline words are inline-block spans, so lines break between
+     words, never mid-word. Shrink the headline just enough to keep each
      line's words whole on the smallest phones. */
   .hero h1{font-size:clamp(32px,10vw,44px)}
 }
@@ -326,7 +384,7 @@ footer{padding:70px 0 26px}
   .demo-form{flex-wrap:wrap}
   .demo-form .btn{flex:1 1 100%}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ghost{opacity:1!important}.reveal{opacity:1;transform:none}.bar,.wbar{transform:none!important}.spark,.chart-line{stroke-dashoffset:0!important}.gauge-arc{stroke-dashoffset:30!important}.chart-area{opacity:1!important}.hero h1 .ch{opacity:1!important;transform:none!important}#intro{display:none!important}}`;
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.ghost{opacity:1!important}.logos span{opacity:1!important}.reveal{opacity:1;transform:none}.bar,.wbar{transform:none!important}.spark,.chart-line{stroke-dashoffset:0!important}.gauge-arc{stroke-dashoffset:30!important}.chart-area{opacity:1!important}.hero h1 .w{opacity:1!important;transform:none!important}.hero h1 .w.grad{background-position:0% 0}.flow-step,.flow-conn i{opacity:1!important;transform:none!important}.flow-icon{background:var(--blue2)!important;color:#fff!important}.hero-bottom,.hero-cta .btn,.faint-nums{opacity:1!important;transform:none!important}#intro{display:none!important}}`;
 
 const BOLT_PATH = "M13 2 4.5 13.5H11L9.8 22 19 10h-6.5L13 2z";
 
@@ -338,12 +396,18 @@ function Bolt({ size = 34 }: { size?: number }) {
   );
 }
 
-// Hero headline letters, staggered exactly like the reference video
-// (animation-delay: 2.5s + index * 34ms, via the .ch CSS rule).
-function letters(text: string, start: number) {
-  return text.split("").map((ch, k) => (
-    <span key={k} className="ch" style={{ "--i": start + k } as CSSProperties}>
-      {ch === " " ? " " : ch}
+// Hero headline words, staggered one by one (animation-delay:
+// 2.55s + index * 130ms, via the .w CSS rule). Words are inline-block
+// spans, so lines break between words, never mid-word. Pass grad=true
+// to paint the words in the blue gradient ("Prove Them").
+function words(text: string, start: number, grad = false) {
+  return text.split(" ").map((w, k) => (
+    <span
+      key={k}
+      className={grad ? "w grad" : "w"}
+      style={{ "--i": start + k } as CSSProperties}
+    >
+      {w}
     </span>
   ));
 }
@@ -438,12 +502,19 @@ export default function Home() {
       revealAll();
     }
 
+    // Count-up: elements with data-count animate once when visible. With
+    // prefers-reduced-motion the final value is set at once, no animation.
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const animateCount = (el: Element) => {
       const target = parseFloat(el.getAttribute("data-count") || "");
       if (Number.isNaN(target)) return;
       const dec = parseInt(el.getAttribute("data-decimal") || "0", 10);
       const pre = el.getAttribute("data-prefix") || "";
       const suf = el.getAttribute("data-suffix") || "";
+      if (reduceMotion) {
+        el.textContent = pre + (dec ? target.toFixed(dec) : Math.round(target).toLocaleString("en-IN")) + suf;
+        return;
+      }
       let start: number | null = null;
       const dur = 1400;
       const step = (ts: number) => {
@@ -458,6 +529,9 @@ export default function Home() {
       requestAnimationFrame(step);
     };
     let cio: IntersectionObserver | null = null;
+    // 5.4s: the hero statistics fade in last (after the evidence flow), so
+    // the count-up starts as they appear; below-fold counters still fire
+    // only when scrolled into view.
     const startTimer = window.setTimeout(() => {
       cio = new IntersectionObserver(
         (entries) => {
@@ -471,7 +545,7 @@ export default function Home() {
         { threshold: 0.4 }
       );
       document.querySelectorAll("[data-count]").forEach((el) => cio?.observe(el));
-    }, 2500);
+    }, 5400);
 
     const onScroll = () => {
       if (navRef.current) {
@@ -577,10 +651,11 @@ export default function Home() {
 
 
     <header className="hero wrap">
+      <div className="hero-orbs" aria-hidden="true"><span className="orb orb-1"></span><span className="orb orb-2"></span><span className="orb orb-3"></span></div>
       <div className="eyebrow">AI-Verified Talent Intelligence</div>
       <h1 className="split">
-        <span className="line"><span className="inner">{letters("Don't Just Claim", 0)}</span></span>
-        <span className="line"><span className="inner">{letters("Skills. ", 15)}<span className="bolt-tile"><Bolt size={34} /></span>{letters("Prove Them.", 23)}</span></span>
+        <span className="line"><span className="inner">{words("Don't Just Claim", 0)}</span></span>
+        <span className="line"><span className="inner">{words("Skills.", 3)}<span className="bolt-tile"><Bolt size={34} /></span>{words("Prove Them.", 4, true)}</span></span>
       </h1>
       <div className="hero-mid">
         <div className="ghost ghost-left" aria-hidden="true">
@@ -599,9 +674,19 @@ export default function Home() {
         <p className="hero-sub">GitHub repository analysis, a personalized coding challenge<br />with visible and hidden tests, and a code-grounded AI interview.</p>
         <div className="hero-cta">
           <a className="btn btn-blue" href="/auth/signup">Get Started</a>
-          <a className="btn btn-ghost" href="#dashboard">Explore How It Works</a>
+          <a className="btn btn-ghost" href="#dashboard">Explore How It Works <span className="cta-arrow" aria-hidden="true">→</span></a>
         </div>
         <div className="faint-nums"><span data-count="7">7</span><span data-count="5">5</span></div>
+      </div>
+
+      <div className="flow" aria-label="Verification flow: GitHub Repository, Coding Challenge, AI Interview, Verified Competency">
+        <div className="flow-step" style={{ "--i": 0 } as CSSProperties}><span className="flow-icon">⬡</span><span>GitHub Repository</span></div>
+        <div className="flow-conn" style={{ "--i": 0 } as CSSProperties}><i></i><span className="flow-dot"></span></div>
+        <div className="flow-step" style={{ "--i": 1 } as CSSProperties}><span className="flow-icon">▥</span><span>Coding Challenge</span></div>
+        <div className="flow-conn" style={{ "--i": 1 } as CSSProperties}><i></i><span className="flow-dot"></span></div>
+        <div className="flow-step" style={{ "--i": 2 } as CSSProperties}><span className="flow-icon">◎</span><span>AI Interview</span></div>
+        <div className="flow-conn" style={{ "--i": 2 } as CSSProperties}><i></i><span className="flow-dot"></span></div>
+        <div className="flow-step" style={{ "--i": 3 } as CSSProperties}><span className="flow-icon">✓</span><span>Verified Competency</span></div>
       </div>
 
       <div className="hero-bottom">
@@ -641,8 +726,6 @@ export default function Home() {
               <h3>Welcome back</h3>
               <p>Sample dashboard — values shown are illustrative, not live candidate data.</p>
               <div className="kpis">
-                <div className="kpi"><label>▥ Competency Score</label><strong><span data-count="88.4" data-decimal="1">88.4</span></strong><svg className="mini-chart" viewBox="0 0 120 34" preserveAspectRatio="none"><path className="spark" pathLength="100" d="M0 24 L15 16 L28 20 L42 10 L58 18 L74 8 L90 14 L106 6 L120 10" fill="none" stroke="#2F4BFF" strokeWidth="2"/></svg></div>
-                <div className="kpi"><label>♡ Verified Skills</label><strong><span data-count="128">128</span></strong><svg className="mini-chart" viewBox="0 0 120 34"><rect className="bar" style={{ animationDelay: ".15s" }} x="8" y="14" width="14" height="20" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".27s" }} x="30" y="8" width="14" height="26" rx="3" fill="#2F4BFF"/><rect className="bar" style={{ animationDelay: ".39s" }} x="52" y="16" width="14" height="18" rx="3" fill="#DDE1FF"/><rect className="bar" style={{ animationDelay: ".51s" }} x="74" y="10" width="14" height="24" rx="3" fill="#B9C4FF"/><rect className="bar" style={{ animationDelay: ".63s" }} x="96" y="18" width="14" height="16" rx="3" fill="#E4E7FF"/></svg></div>
                 <div className="kpi"><label>⬡ Match Score</label><strong><span data-count="86.2" data-decimal="1">86.2</span></strong><svg className="mini-chart" viewBox="0 0 120 34"><path d="M10 30 A50 50 0 0 1 110 30" fill="none" stroke="#E6E9FF" strokeWidth="7" strokeLinecap="round"/><path className="gauge-arc" pathLength="100" d="M10 30 A50 50 0 0 1 82 12" fill="none" stroke="#2F4BFF" strokeWidth="7" strokeLinecap="round"/></svg></div>
                 <div className="kpi"><label>◎ Interview Score</label><strong><span data-count="84.6" data-decimal="1">84.6</span>%</strong><div style={{ display: "flex", gap: "6px", marginTop: "10px" }}><span className="wbar" style={{ flex: "1.4", height: "30px", borderRadius: "7px", background: "#7C8CFF", animationDelay: ".2s" }}></span><span className="wbar" style={{ flex: "1", height: "30px", borderRadius: "7px", background: "#C9D1FF", animationDelay: ".35s" }}></span><span className="wbar" style={{ flex: ".6", height: "30px", borderRadius: "7px", background: "#E1E6FF", animationDelay: ".5s" }}></span></div></div>
               </div>
@@ -720,7 +803,7 @@ export default function Home() {
             </div>
             <h3>Code-Grounded AI Interviews</h3>
           </article>
-          <article className="cap reveal">
+          <article className="cap reveal d1">
             <div className="cap-preview">
               <p style={{ fontWeight: "700", fontSize: "11px" }}>✦ The same score, shown to both sides.</p>
               <p style={{ fontWeight: "800", marginTop: "12px" }}>Competency Score</p>
@@ -729,14 +812,14 @@ export default function Home() {
             </div>
             <h3>Competency Scoring</h3>
           </article>
-          <article className="cap reveal d1">
+          <article className="cap reveal d2">
             <div className="cap-preview">
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Example Match</span></div>
               <div className="alert-box"><b>Backend Engineer</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Matched: Python, FastAPI, REST APIs</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>Missing: Docker · Why this job? — skills, project evidence and target role align.</p></div>
             </div>
             <h3>AI Job Matching</h3>
           </article>
-          <article className="cap reveal d2">
+          <article className="cap reveal d3">
             <div className="cap-preview">
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}><span>Pipeline</span></div>
               <div className="alert-box"><b>Applied → Reviewing → Interview → Offer</b><p style={{ color: "var(--muted)", fontSize: "11px", lineHeight: "1.5", marginTop: "4px" }}>Every applicant opens with a competency breakdown and the interview report behind it.</p><p style={{ marginTop: "8px", color: "var(--muted)", fontSize: "11px" }}>Message candidates in-app · Real pipeline states only</p></div>
