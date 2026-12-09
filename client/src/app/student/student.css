@@ -299,7 +299,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .gt-stat, .gt-deco-chip { animation: none; }
-  .gt-donut-seg { transition: none; }
+  .gt-donut-seg, .gt-ring-fill { transition: none; }
 }
 
 /* ── Profile strength ring + sections (Phase 4) ── */
@@ -307,6 +307,7 @@
 .gt-ring { flex-shrink: 0; transform: rotate(-90deg); }
 .gt-ring-track { fill: none; stroke: #ececf4; stroke-width: 11; }
 .gt-ring-fill { fill: none; stroke: var(--gt-blue); stroke-width: 11; stroke-linecap: round; transition: stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.gt-ring-green { stroke: var(--gt-green); }
 .gt-ring-pct { fill: var(--gt-ink); font-family: var(--font-jakarta), "Plus Jakarta Sans", sans-serif; font-size: 24px; font-weight: 800; transform: rotate(90deg); transform-origin: 64px 64px; }
 .gt-ring-sub { fill: var(--gt-slate); font-size: 12px; font-weight: 600; transform: rotate(90deg); transform-origin: 64px 64px; }
 .gt-section-list { display: grid; gap: 2px; }

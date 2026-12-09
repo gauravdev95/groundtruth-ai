@@ -10,6 +10,7 @@ import {
   Github,
   Search,
   Sparkles,
+  Target,
   UserCheck,
 } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
@@ -19,12 +20,17 @@ import { CareerReportModal } from "@/components/student/CareerReportModal";
 import { ApplicationTracker } from "@/components/student/ApplicationTracker";
 import { useAuth } from "@/lib/auth-context";
 import { firstNameOf } from "@/lib/auth";
-import { fetchMyApplications, type Application } from "@/lib/api";
+import {
+  fetchMyApplications,
+  formatMatchScore,
+  type Application,
+} from "@/lib/api";
 import {
   fetchDashboard,
   firstIncompleteStage,
   stagePath,
   type DashboardData,
+  type DashboardMatch,
 } from "@/lib/student";
 
 /** Smooth count-up for a stat number. Reduced motion shows the final
@@ -97,6 +103,113 @@ function StatCard({
   );
 }
 
+/** Job Match Score — the student's best real match from the matching
+ *  engine (cosine similarity between the profile embedding and the role,
+ *  never invented). Shows the top score as a ring, the role it matches,
+ *  and how many roles matched. When nothing is scored yet, it says so
+ *  instead of showing a fake number. */
+function JobMatchScoreCard({ matches }: { matches: DashboardMatch[] }) {
+  const scored = matches
+    .map((m) => ({ match: m, value: Number(m.score) }))
+    .filter((x) => Number.isFinite(x.value));
+  const best =
+    scored.length > 0
+      ? scored.reduce((a, b) => (b.value > a.value ? b : a))
+      : null;
+  const pct = best ? Math.round(best.value * 100) : null;
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const offset =
+    pct === null ? circumference : circumference * (1 - pct / 100);
+
+  return (
+    <section className="st-panel" aria-label="Job match score">
+      <div className="st-panel-head">
+        <div>
+          <h2>Job Match Score</h2>
+          <p className="st-panel-desc">
+            Your best match from the real matching engine — cosine similarity
+            between your profile and the role. Nothing here is guessed.
+          </p>
+        </div>
+        <span className="st-panel-icon" aria-hidden="true">
+          <Target size={20} />
+        </span>
+      </div>
+
+      {best === null || pct === null ? (
+        <div className="st-empty-inline">
+          <h3>No match score yet</h3>
+          <p>
+            {matches.length === 0
+              ? "No roles matched your profile yet. Complete your profile and check back — matches appear as recruiters post roles."
+              : "Your matches have not been scored yet. Scores appear once the matching engine runs."}
+          </p>
+          <Link
+            href="/student/matches"
+            className="st-btn st-btn-blue st-btn-sm"
+          >
+            See matches
+          </Link>
+        </div>
+      ) : (
+        <div className="gt-ring-wrap">
+          <svg
+            className="gt-ring"
+            width="128"
+            height="128"
+            viewBox="0 0 128 128"
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`Best job match ${formatMatchScore(best.match.score) ?? `${pct}%`}`}
+          >
+            <circle cx="64" cy="64" r={radius} className="gt-ring-track" />
+            <circle
+              cx="64"
+              cy="64"
+              r={radius}
+              className="gt-ring-fill gt-ring-green"
+              strokeDasharray={circumference}
+              strokeDashoffset={offset}
+            />
+            <text x="64" y="60" textAnchor="middle" className="gt-ring-pct">
+              {pct}%
+            </text>
+            <text x="64" y="80" textAnchor="middle" className="gt-ring-sub">
+              match
+            </text>
+          </svg>
+          <div>
+            <p style={{ fontWeight: 800, color: "var(--gt-ink)" }}>
+              Best match: {best.match.job_title}
+              {best.match.company_name
+                ? ` at ${best.match.company_name}`
+                : ""}
+            </p>
+            <p className="st-panel-desc">
+              {scored.length} role{scored.length === 1 ? "" : "s"} matched
+              {best.match.job_location
+                ? ` · ${best.match.job_location}`
+                : ""}
+              .
+            </p>
+            <div style={{ marginTop: 12 }}>
+              <Link
+                href="/student/matches"
+                className="st-btn st-btn-outline st-btn-sm"
+              >
+                See all matches <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function DashboardContent() {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
@@ -136,7 +249,7 @@ function DashboardContent() {
     );
   }
 
-  const { profile, counts } = data;
+  const { profile, counts, matches } = data;
   const c = profile.candidate;
   const completeness = profile.completeness;
   const firstName = firstNameOf(user?.full_name ?? c.full_name);
@@ -244,6 +357,9 @@ function DashboardContent() {
       <div className="gt-dash-col">
         {/* Profile strength (real server score + what to improve) */}
         <ProfileStrengthCard profile={profile} />
+
+        {/* Job match score (best real match from the matching engine) */}
+        <JobMatchScoreCard matches={matches} />
 
         {/* Applications — real journey from GET /api/applications/mine */}
         <ApplicationTracker applications={myApplications} />
