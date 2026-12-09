@@ -371,17 +371,6 @@ function DashboardContent() {
   return (
     <>
       <header className="gt-head">
-        <div className="gt-head-deco" aria-hidden="true">
-          <span className="gt-deco-chip gt-deco-a">
-            <Github size={20} />
-          </span>
-          <span className="gt-deco-chip gt-deco-b">
-            <Code2 size={24} />
-          </span>
-          <span className="gt-deco-chip gt-deco-c">
-            <BadgeCheck size={20} />
-          </span>
-        </div>
         <div>
           <p className="gt-eyebrow">Student dashboard</p>
           <h1>
@@ -393,20 +382,33 @@ function DashboardContent() {
             one place.
           </p>
         </div>
-        <div className="gt-head-actions">
-          <button
-            type="button"
-            className="st-btn st-btn-blue"
-            onClick={() => setReportOpen(true)}
-          >
-            <Sparkles size={16} aria-hidden="true" /> AI Career Report
-          </button>
-          <Link
-            href={stagePath(improveStage)}
-            className="st-btn st-btn-outline"
-          >
-            Improve My Profile <ArrowRight size={15} aria-hidden="true" />
-          </Link>
+        <div className="gt-head-right">
+          <div className="gt-head-deco" aria-hidden="true">
+            <span className="gt-deco-chip gt-deco-a">
+              <Github size={20} />
+            </span>
+            <span className="gt-deco-chip gt-deco-b">
+              <Code2 size={24} />
+            </span>
+            <span className="gt-deco-chip gt-deco-c">
+              <BadgeCheck size={20} />
+            </span>
+          </div>
+          <div className="gt-head-actions">
+            <button
+              type="button"
+              className="st-btn st-btn-blue"
+              onClick={() => setReportOpen(true)}
+            >
+              <Sparkles size={16} aria-hidden="true" /> AI Career Report
+            </button>
+            <Link
+              href={stagePath(improveStage)}
+              className="st-btn st-btn-outline"
+            >
+              Improve My Profile <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </header>
 

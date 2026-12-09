@@ -204,8 +204,11 @@
 /* ── Premium dashboard (Phases 3–8) ────────────────────────────────────
    Dashboard surfaces use the --gt-* tokens. Cards are white on the
    lavender student background, 16px radii, soft shadow, hover lift. */
-.gt-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 0 22px; animation: st-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; position: relative; }
-.gt-head-deco { position: absolute; top: -8px; right: 0; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; }
+.gt-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 0 22px; animation: st-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Right column: the 3 icon chips sit in their own row ABOVE the action
+   buttons, in normal flow — never absolutely positioned over them. */
+.gt-head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
+.gt-head-deco { display: flex; gap: 10px; align-items: flex-start; pointer-events: none; }
 .gt-deco-chip { display: grid; place-items: center; border-radius: 16px; background: rgba(255, 255, 255, 0.85); border: 1px solid #e9e9f2; box-shadow: 0 10px 26px rgba(57, 75, 255, 0.14); animation: gt-float 5s ease-in-out infinite; }
 .gt-deco-a { width: 48px; height: 48px; color: #17171c; margin-top: 14px; animation-delay: 0.6s; }
 .gt-deco-b { width: 64px; height: 64px; border-radius: 18px; background: var(--gt-blue); border-color: var(--gt-blue); color: #fff; box-shadow: 0 12px 30px rgba(57, 75, 255, 0.35); animation-delay: 0s; }
