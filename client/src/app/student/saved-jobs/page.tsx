@@ -78,7 +78,7 @@ function SavedJobsContent() {
             Save a role from your recommendations and it shows up here until
             you remove it or apply.
           </p>
-          <Link href="/student/dashboard#recommended" className="st-btn st-btn-blue st-btn-sm">
+          <Link href="/student/matches" className="st-btn st-btn-blue st-btn-sm">
             <Search size={15} aria-hidden="true" /> See recommendations
           </Link>
         </div>

@@ -119,9 +119,16 @@ interface RoadmapSkill {
 export function CareerInsights({
   profile,
   openJobs,
+  section = "both",
 }: {
   profile: FullProfile;
   openJobs: DashboardOpenJob[];
+  /**
+   * Which part to render. Each student page shows one part on its own
+   * page: /student/insights renders "insights", /student/learning
+   * renders "roadmap". "both" keeps the old combined view.
+   */
+  section?: "insights" | "roadmap" | "both";
 }) {
   const [strength, setStrength] = useState<StrengthView | null>(null);
   const [strengthMissing, setStrengthMissing] = useState(false);
@@ -308,6 +315,7 @@ export function CareerInsights({
 
   return (
     <>
+      {section !== "roadmap" ? (
       <section id="insights" className="st-section-gap" aria-label="Career insights">
         <div className="st-panel-head">
           <div>
@@ -460,15 +468,17 @@ export function CareerInsights({
           </>
         )}
       </section>
+      ) : null}
 
+      {section !== "insights" ? (
       <section id="roadmap" className="st-section-gap" aria-label="Skill roadmap">
         <div className="st-panel-head">
           <div>
             <h2>Skill Roadmap</h2>
             <p className="st-panel-desc">
               Skills worth learning next — from your profile analysis and from
-              what real open roles ask for. Demand counts the open roles
-              listed on this dashboard.
+              what real open roles ask for. Demand counts the open roles on
+              the platform.
             </p>
           </div>
           <span className="st-panel-icon" aria-hidden="true">
@@ -527,6 +537,7 @@ export function CareerInsights({
           </div>
         )}
       </section>
+      ) : null}
     </>
   );
 }
