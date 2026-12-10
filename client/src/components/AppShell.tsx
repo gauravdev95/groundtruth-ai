@@ -3,12 +3,13 @@
 // - Top-nav mode (`topNav`, the default): the landing page's blurred nav
 //   bar over the Stratify gradient, with links, a search box, the
 //   notification bell, help and the signed-in user's avatar menu. Used
-//   by the recruiter shell (which has no sidebar).
+//   by pages with no sidebar (none of the role shells use it now).
 // - Sidebar-only mode (`topNav={false}`): no horizontal nav at all.
 //   The left sidebar is the only navigation — it carries the brand at
 //   the top and the user card + account menu at the bottom. Used by the
-//   student shell. On mobile the sidebar is a slide-out drawer opened
-//   by a small floating menu button (there is no top bar to hold one).
+//   student shell and the recruiter shell. On mobile the sidebar is a
+//   slide-out drawer opened by a small floating menu button (there is
+//   no top bar to hold one).
 //
 // The student and recruiter shells delegate here so the markup lives
 // once; the mode switch is a single prop, so the recruiter layout is
